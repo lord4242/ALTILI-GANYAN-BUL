@@ -144,27 +144,29 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[]):
   if (!env.AI_API_KEY) return null;
   const base = (env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
   const model = env.AI_MODEL || 'gpt-4o-mini';
-  const payload = { model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
-    { role: 'system', content: 'Yalnızca verilen yarış verilerini kullan. At veya istatistik uydurma, kazanma garantisi verme. Her koşu için mevcut at numaralarından 1-3 seçim yap. JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}' },
-    { role: 'user', content: JSON.stringify({
-      date,
-      venue,
-      races: races.map(r => ({
-        raceNumber: r.number,
-        title: r.title,
-        runners: r.runners.map(h => ({
-          number: h.number,
-          name: h.name,
-          jockey: h.jockey,
-          weight: h.weight,
-          handicap: h.handicap,
-          agf: h.agf,
-          odds: h.odds,
-          recentForm: h.recentForm
-        }))
-      }))
-    }) }
-  ] };
+  const raceData = races.map((race) => ({
+    raceNumber: race.number,
+    title: race.title,
+    runners: race.runners.map((horse) => ({
+      number: horse.number,
+      name: horse.name,
+      jockey: horse.jockey,
+      weight: horse.weight,
+      handicap: horse.handicap,
+      agf: horse.agf,
+      odds: horse.odds,
+      recentForm: horse.recentForm
+    }))
+  }));
+  const payload = {
+    model,
+    temperature: 0.2,
+    response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: 'Yalnızca verilen yarış verilerini kullan. At veya istatistik uydurma, kazanma garantisi verme. Her koşu için mevcut at numaralarından 1-3 seçim yap. JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}' },
+      { role: 'user', content: JSON.stringify({ date, venue, races: raceData }) }
+    ]
+  };
   const response = await fetch(base + '/chat/completions', { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + env.AI_API_KEY }, body:JSON.stringify(payload), signal:AbortSignal.timeout(25000) });
   if (!response.ok) throw new Error('AI sağlayıcısı HTTP ' + response.status);
   const result = await response.json() as { choices?: { message?: { content?: string } }[] };
