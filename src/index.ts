@@ -26,14 +26,35 @@ function dateToTjk(value: string): string | null {
 }
 
 async function getTjkVenues(date: string): Promise<Venue[]> {
-  const pageUrl = new URL(TJK_DAILY_DATA);
-  pageUrl.searchParams.set("QueryParameter_Tarih", date);
-  const response = await fetch(pageUrl.toString(), {
-    headers: { Accept: "text/html", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
-    cf: { cacheTtl: 120, cacheEverything: true },
-  });
-  if (!response.ok) throw new Error("TJK günlük program verisi alınamadı (" + response.status + ").");
-  const html = await response.text();
+  // TJK's date-filtered page can time out at the edge. Fetch the lightweight
+  // daily-program page without a date query, then apply the requested date
+  // to each official venue URL discovered in its rendered navigation.
+  let html = "";
+  let lastError = "TJK yanıt vermedi.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch(TJK_DAILY_DATA, {
+        headers: {
+          Accept: "text/html,application/xhtml+xml",
+          "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
+          "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+          "Cache-Control": "no-cache",
+        },
+        signal: AbortSignal.timeout(18000),
+        cf: { cacheTtl: 60, cacheEverything: true },
+      });
+      if (!response.ok) {
+        lastError = "TJK HTTP " + response.status;
+        continue;
+      }
+      html = await response.text();
+      if (html.length > 1000) break;
+      lastError = "TJK boş/eksik sayfa döndürdü.";
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : "TJK isteği zaman aşımına uğradı.";
+    }
+  }
+  if (html.length <= 1000) throw new Error(lastError);
   const found = new Map<string, Venue>();
   const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/map\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
