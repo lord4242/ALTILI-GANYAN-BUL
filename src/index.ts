@@ -33,7 +33,10 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   let lastError = "TJK yanıt vermedi.";
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetch(TJK_DAILY_DATA, {
+      const dailyUrl = new URL(TJK_DAILY_DATA);
+      dailyUrl.searchParams.set("Era", "today");
+      dailyUrl.searchParams.set("QueryParameter_Tarih", date);
+      const response = await fetch(dailyUrl.toString(), {
         headers: {
           Accept: "text/html,application/xhtml+xml",
           "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
