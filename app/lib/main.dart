@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 const navy = Color(0xFF101827), panel = Color(0xFF1B2638), gold = Color(0xFFE0B45B);
-void main() => runApp(const AltılıApp());
-class AltılıApp extends StatelessWidget {
- const AltılıApp({super.key});
+void main() => runApp(const AltiliApp());
+class AltiliApp extends StatelessWidget {
+ const AltiliApp({super.key});
  @override Widget build(BuildContext context) => MaterialApp(debugShowCheckedModeBanner:false,title:'ALTILI GANYAN BUL',theme:ThemeData.dark().copyWith(scaffoldBackgroundColor:navy,colorScheme:const ColorScheme.dark(primary:gold,surface:panel)),home:const CouponPage());
 }
 class CouponPage extends StatefulWidget { const CouponPage({super.key}); @override State<CouponPage> createState()=>_CouponPageState(); }
