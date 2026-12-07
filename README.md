@@ -13,7 +13,7 @@ Flutter Android starter and Cloudflare Worker API.
 - The parser must be verified against the live TJK HTML before relying on generated coupons. The current coupon path uses the first six parsed races and is not yet a verified 6'lı start-leg detector.
 
 ## Android build
-GitHub Actions builds a release APK on each push to main and stores it as the `altili-ganyan-bul-apk` workflow artifact.
+GitHub Actions builds a release APK on each push to main and stores it as the `altili-ganyan-bul-apk` workflow artifact. The workflow can also be started manually from Actions > Android build > Run workflow.
 
 ## Backend setup
 1. Create a Cloudflare D1 database.
