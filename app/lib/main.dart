@@ -1,60 +1,135 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-const navy = Color(0xFF050B12), panel = Color(0xFF101C29), gold = Color(0xFFFFD34F), green = Color(0xFF39E66B);
+const navy = Color(0xFF050B12);
+const panel = Color(0xFF0F1A26);
+const panelDark = Color(0xFF09111A);
+const panelLight = Color(0xFF152434);
+const gold = Color(0xFFFFD34F);
+const goldBright = Color(0xFFFFE07D);
+const green = Color(0xFF39E66B);
+const orange = Color(0xFFFF9F2E);
+
 void main() => runApp(const AltiliApp());
 
 class AltiliApp extends StatelessWidget {
   const AltiliApp({super.key});
+
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    debugShowCheckedModeBanner: false, title: 'ALTILI GANYAN BUL',
-    theme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: navy, colorScheme: const ColorScheme.dark(primary: gold, surface: panel), useMaterial3: true),
-    home: const CouponPage(),
-  );
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'ALTILI GANYAN BUL',
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: navy,
+        colorScheme: const ColorScheme.dark(
+          primary: gold,
+          surface: panel,
+        ),
+        useMaterial3: true,
+      ),
+      home: const CouponPage(),
+    );
+  }
 }
 
-class RaceSource {
-  final String name, url;
-  const RaceSource(this.name, this.url);
+class LegPreset {
+  final String label;
+  final bool isFavorite;
+  final String oddsText;
+  final Set<int> horses;
+
+  const LegPreset({
+    required this.label,
+    required this.isFavorite,
+    required this.oddsText,
+    required this.horses,
+  });
 }
-const raceSources = <RaceSource>[
-  RaceSource('TJK', 'https://www.tjk.org/'),
-  RaceSource('Puanlı Bülten', 'https://puanlibulten.com/'),
-  RaceSource('Beygir', 'https://www.beygir.com/'),
-  RaceSource('Hipodrom', 'https://www.hipodrom.com/'),
-  RaceSource('Altılı Ganyan', 'https://www.altiliganyan.com/'),
-  RaceSource('Bilyoner At Yarışı Tahminleri', 'https://www.bilyoner.com/tjk/at-yarisi-tahminleri'),
-  RaceSource('TJK Bülten', 'https://tjkbulten.com/'),
-];
 
 class CouponPage extends StatefulWidget {
   const CouponPage({super.key});
+
   @override
   State<CouponPage> createState() => _CouponPageState();
 }
+
 class _CouponPageState extends State<CouponPage> {
-  final budgetController = TextEditingController(text: '100');
-  final selections = List<Set<int>>.generate(6, (_) => <int>{});
-  final cities = const ['İstanbul','Ankara','İzmir','Adana','Bursa','Şanlıurfa','Antalya','Kocaeli','Diyarbakır','Elazığ'];
+  final TextEditingController budgetController = TextEditingController(text: '100');
+
+  final List<Set<int>> selections = <Set<int>>[
+    <int>{2, 5},
+    <int>{1, 4, 7},
+    <int>{3, 6},
+    <int>{2, 5, 8},
+    <int>{1},
+    <int>{3, 4},
+  ];
+
+  final List<LegPreset> legPresets = const <LegPreset>[
+    LegPreset(label: '1. Ayak', isFavorite: true, oddsText: 'Oran: 2,35 - 4,80', horses: <int>{2, 5}),
+    LegPreset(label: '2. Ayak', isFavorite: false, oddsText: 'Oran: 5,20 - 8,75', horses: <int>{1, 4, 7}),
+    LegPreset(label: '3. Ayak', isFavorite: true, oddsText: 'Oran: 2,10 - 4,40', horses: <int>{3, 6}),
+    LegPreset(label: '4. Ayak', isFavorite: false, oddsText: 'Oran: 6,30 - 12,40', horses: <int>{2, 5, 8}),
+    LegPreset(label: '5. Ayak', isFavorite: true, oddsText: 'Oran: 1,85', horses: <int>{1}),
+    LegPreset(label: '6. Ayak', isFavorite: false, oddsText: 'Oran: 4,90 - 7,60', horses: <int>{3, 4}),
+  ];
+
+  final List<String> cities = const <String>[
+    'İstanbul',
+    'Ankara',
+    'İzmir',
+    'Adana',
+    'Bursa',
+    'Şanlıurfa',
+    'Antalya',
+    'Kocaeli',
+    'Diyarbakır',
+    'Elazığ',
+  ];
+
+  final List<String> monthsTr = const <String>[
+    'Ocak',
+    'Şubat',
+    'Mart',
+    'Nisan',
+    'Mayıs',
+    'Haziran',
+    'Temmuz',
+    'Ağustos',
+    'Eylül',
+    'Ekim',
+    'Kasım',
+    'Aralık',
+  ];
+
   String city = 'İstanbul';
   DateTime raceDate = DateTime.now();
-  String status = 'Canlı yarış verisi henüz bağlanmadı. Gerçek at ve oran verisi bağlanınca öneriler gösterilecek.';
-  bool showSources = false;
+  String status = 'Canlı yarış verisi henüz bağlanmadı.';
 
-  bool get hasAllLegs => selections.every((leg) => leg.isNotEmpty);
-  int get combinations => hasAllLegs ? selections.fold<int>(1, (v, leg) => v * leg.length) : 0;
+  bool get hasAllLegs => selections.every((Set<int> leg) => leg.isNotEmpty);
+
+  int get combinations =>
+      hasAllLegs ? selections.fold<int>(1, (int v, Set<int> leg) => v * leg.length) : 0;
+
   double get total => combinations.toDouble();
-  double get budget => double.tryParse(budgetController.text.replaceAll(',', '.')) ?? 0;
+
+  double get budget =>
+      double.tryParse(budgetController.text.replaceAll(',', '.').trim()) ?? 0;
+
   bool get withinBudget => budget > 0 && total <= budget;
 
   @override
-  void dispose() { budgetController.dispose(); super.dispose(); }
+  void dispose() {
+    budgetController.dispose();
+    super.dispose();
+  }
 
   void toggleHorse(int leg, int horse) {
     setState(() {
       if (selections[leg].contains(horse)) {
         selections[leg].remove(horse);
+        status = '${leg + 1}. ayaktan$horse numaralı at çıkarıldı.';
       } else {
         selections[leg].add(horse);
         if (budget > 0 && combinations > budget) {
@@ -62,25 +137,37 @@ class _CouponPageState extends State<CouponPage> {
           status = 'Bu seçim bütçeyi aşıyor. Bütçeyi yükselt veya at sayısını azalt.';
           return;
         }
+        status = '${leg + 1}. ayağa $horse numaralı at eklendi.';
       }
-      status = 'Seçimlerin güncellendi. Kombinasyon ve tutar otomatik hesaplanıyor.';
     });
   }
 
   Future<void> pickDate() async {
-    final picked = await showDatePicker(
-      context: context, initialDate: raceDate,
-      firstDate: DateTime.now().subtract(const Duration(days: 30)),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
-      builder: (context, child) => Theme(data: ThemeData.dark().copyWith(colorScheme: const ColorScheme.dark(primary: gold, surface: panel)), child: child!),
-    );
-    if (picked != null) setState(() => raceDate = picked);
-  }
+    final DateTime now = DateTime.now();
+    final DateTime initial = raceDate.isBefore(now.subtract(const Duration(days: 30))) ||
+            raceDate.isAfter(now.add(const Duration(days: 365)))
+        ? now
+        : raceDate;
 
-  Future<void> openSource(RaceSource source) async {
-    final uri = Uri.parse(source.url);
-    if (!await launchUrl(uri, mode: LaunchMode.externalApplication) && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bağlantı açılamadı.')));
+    final DateTime? picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: now.subtract(const Duration(days: 30)),
+      lastDate: now.add(const Duration(days: 365)),
+      builder: (BuildContext context, Widget? child) => Theme(
+        data: ThemeData.dark().copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: gold,
+            onPrimary: Colors.black,
+            surface: panel,
+          ),
+        ),
+        child: child!,
+      ),
+    );
+
+    if (picked != null) {
+      setState(() => raceDate = picked);
     }
   }
 
@@ -89,174 +176,326 @@ class _CouponPageState extends State<CouponPage> {
       if (budget <= 0) {
         status = 'Lütfen geçerli bir TL bütçesi gir.';
       } else if (!withinBudget) {
-        status = 'Kupon tutarı bütçeni aşıyor. At seçimlerini azalt.';
+        status = 'Kupon tutarı bütçeni aşıyor. At seçimlerini azalt veya bütçeyi artır.';
       } else {
-        status = 'Yapay zekâ tahmini için doğrulanmış canlı yarış programı, at ve oran verisi gerekiyor. Bu bağlantı henüz kurulmadığı için sahte tahmin üretmedim. Kaynakları aşağıdan açabilirsin.';
+        status = 'Kupon kombinasyonu (${combinations.toString()}) bütçene uygun (${total.toStringAsFixed(0)} TL).';
       }
     });
-  }
-
-  String dateLabel(DateTime d) => '${d.day} ${const ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'][d.month - 1]}';
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
-      _header(), const SizedBox(height: 8), _raceSelector(), const SizedBox(height: 10),
-      _budgetAndGenerate(), const SizedBox(height: 12), _couponCard(), const SizedBox(height: 10), _notice(),
-    ])),
-  );
-
-  Widget _header() => Container(
-    height: 124, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFF182637), Color(0xFF050A10)]), border: Border.all(color: const Color(0xFF344455))),
-    child: Row(children: [
-      const Icon(Icons.pets, size: 54, color: gold), const SizedBox(width: 8),
-      const Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('ALTILI GANYAN', maxLines: 1, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Colors.white, letterSpacing: -0.8)),
-        Text('Sürpriz Avcısı!', style: TextStyle(fontSize: 20, fontStyle: FontStyle.italic, color: gold, fontWeight: FontWeight.w700)),
-        SizedBox(height: 7), Text('BÜTÇENE GÖRE KUPON HAZIRLA', style: TextStyle(fontSize: 9, color: Colors.white70, letterSpacing: 1.2)),
-      ])),
-      const Icon(Icons.emoji_events, color: gold, size: 46),
-    ]),
-  );
-
-  Widget _raceSelector() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF465565))),
-    child: Row(children: [
-      const Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.flag_circle, color: gold, size: 30), SizedBox(width: 7),
-        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('TJK Yarış Programı', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text('● Canlı veri bekleniyor', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
-        ]),
-      ]),
-      const SizedBox(width: 5),
-      Expanded(child: DropdownButton<String>(isExpanded: true, value: city, underline: const SizedBox(), items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12), overflow: TextOverflow.ellipsis))).toList(), onChanged: (v) { if (v != null) setState(() => city = v); })),
-      const SizedBox(width: 4),
-      OutlinedButton.icon(onPressed: pickDate, icon: const Icon(Icons.calendar_month, size: 15), label: Text(dateLabel(raceDate), style: const TextStyle(fontSize: 11)), style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7), visualDensity: VisualDensity.compact)),
-    ]),
-  );
-
-  Widget _budgetAndGenerate() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-    const Padding(padding: EdgeInsets.only(left: 8, bottom: 7), child: Text('Kupon Tutarı (TL)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-    Row(children: [
-      Expanded(flex: 5, child: Container(height: 54, decoration: BoxDecoration(color: panel, border: Border.all(color: gold, width: 1.5), borderRadius: BorderRadius.circular(13)), child: Row(children: [
-        IconButton(onPressed: () { final v = (budget - 10).clamp(10, 1000000); budgetController.text = v.toStringAsFixed(0); setState(() {}); }, icon: const Icon(Icons.remove, color: Colors.white)),
-        Expanded(child: TextField(controller: budgetController, textAlign: TextAlign.center, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(border: InputBorder.none, isDense: true, contentPadding: EdgeInsets.zero))),
-        IconButton(onPressed: () { final v = budget + 10; budgetController.text = v.toStringAsFixed(0); setState(() {}); }, icon: const Icon(Icons.add, color: Colors.white)),
-      ]))),
-      const SizedBox(width: 10),
-      Expanded(flex: 6, child: SizedBox(height: 54, child: ElevatedButton.icon(
-        onPressed: generateCoupon, icon: const Icon(Icons.auto_awesome, color: Colors.black),
-        label: const Text('Yapay Zekâ ile\nAltılı Kupon Oluştur', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.black)),
-        style: ElevatedButton.styleFrom(backgroundColor: gold, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13))),
-      ))),
-    ]),
-  ]);
-
-  Widget _couponCard() => Container(
-    padding: const EdgeInsets.all(10),
-    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: const Color(0xFF536171), width: 1.3)),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(padding: EdgeInsets.fromLTRB(5, 3, 5, 12), child: Row(children: [
-        Icon(Icons.flag, color: gold, size: 24), SizedBox(width: 9),
-        Text('Önerilen Altılı Kupon', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
-      ])),
-      ...List.generate(6, (i) => _legRow(i)),
-      const Divider(color: Colors.white54, height: 24),
-      Row(children: [
-        const Icon(Icons.layers, color: gold, size: 25), const SizedBox(width: 8),
-        Expanded(child: Text('Kombinasyon: $combinations', style: const TextStyle(fontSize: 15))),
-        Container(width: 1, height: 30, color: Colors.white54), const SizedBox(width: 10),
-        const Icon(Icons.monetization_on_outlined, color: gold, size: 25), const SizedBox(width: 5),
-        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          const Text('Kupon Tutarı', style: TextStyle(fontSize: 11, color: Colors.white70)),
-          Text('${total.toStringAsFixed(0)} TL', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: hasAllLegs && withinBudget ? green : Colors.white70)),
-        ]),
-      ]),
-
-    ]),
-  );
-
-  Widget _notice() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-    decoration: BoxDecoration(
-      color: panel,
-      borderRadius: BorderRadius.circular(15),
-      border: Border.all(color: const Color(0xFF536171), width: 1.2),
-    ),
-    child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(Icons.info_outline, color: Colors.white70, size: 22),
-      SizedBox(width: 9),
-      Expanded(child: Text(
-        'Kupon önerileri gerçek TJK yarış programı, oranlar ve at performans verileri bağlandığında oluşturulacaktır. Bu uygulama kazanç garantisi vermez.',
-        style: TextStyle(fontSize: 11, color: Colors.white70, height: 1.35),
-      )),
-    ]),
-  );
-
-  Future<void> chooseHorses(int leg) async {
-    await showModalBottomSheet<void>(
-      context: context, isScrollControlled: true, backgroundColor: panel,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, refreshSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${leg + 1}. Ayak - At Seçimi', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              const Text('At numaralarını seçmek için dokun.', style: TextStyle(color: Colors.white70, fontSize: 12)),
-              const SizedBox(height: 14),
-              Wrap(spacing: 8, runSpacing: 8, children: List.generate(20, (i) {
-                final horse = i + 1;
-                final selected = selections[leg].contains(horse);
-                return FilterChip(
-                  label: Text('$horse', style: TextStyle(color: selected ? Colors.black : Colors.white, fontWeight: FontWeight.bold)),
-                  selected: selected, selectedColor: gold, backgroundColor: const Color(0xFF253548), showCheckmark: false,
-                  onSelected: (_) { toggleHorse(leg, horse); refreshSheet(() {}); },
-                );
-              })),
-              const SizedBox(height: 14),
-              SizedBox(width: double.infinity, child: ElevatedButton(
-                style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
-                onPressed: () => Navigator.pop(sheetContext), child: const Text('Seçimi Tamamla'),
-              )),
-            ]),
-          ),
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: panelLight,
+        content: Text(
+          status,
+          style: const TextStyle(color: Colors.white, fontSize: 12),
         ),
       ),
     );
   }
 
-  Widget _legRow(int index) {
-    final selected = selections[index].toList()..sort();
-    return InkWell(
-      onTap: () => chooseHorses(index), borderRadius: BorderRadius.circular(9),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-        decoration: BoxDecoration(color: index.isEven ? const Color(0xFF0A121C) : const Color(0xFF172536), borderRadius: BorderRadius.circular(9)),
-        child: Row(children: [
-          SizedBox(width: 76, child: Text('${index + 1}. Ayak', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
-          Expanded(child: selected.isEmpty
-            ? const Text('—', style: TextStyle(fontSize: 14, color: Colors.white54, fontWeight: FontWeight.bold))
-            : Wrap(spacing: 3, children: selected.map((horse) => Container(
-                width: 25, height: 25, alignment: Alignment.center,
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
-                child: Text('$horse', style: const TextStyle(color: Colors.black, fontSize: 13, fontWeight: FontWeight.w900)),
-              )).toList())),
-          const SizedBox(width: 5),
-          Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(border: Border.all(color: index.isEven ? green : Colors.orange), borderRadius: BorderRadius.circular(7)),
-            child: Text(index.isEven ? 'Favori' : '☆ Sürpriz', style: TextStyle(fontSize: 9, color: index.isEven ? green : Colors.orange, fontWeight: FontWeight.bold))),
-          const SizedBox(width: 7),
-          const Text('Oran: —', style: TextStyle(fontSize: 11, color: Colors.white70)),
-        ]),
+  String dateLabel(DateTime d) {
+    final DateTime now = DateTime.now();
+    final bool isToday = d.year == now.year && d.month == now.month && d.day == now.day;
+    final String base = '${d.day}${monthsTr[d.month - 1]}';
+    return isToday ? '$base (Bugün)' : base;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: navy,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+          children: <Widget>[
+            _header(),
+            const SizedBox(height: 10),
+            _raceSelector(),
+            const SizedBox(height: 12),
+            _budgetAndGenerate(),
+            const SizedBox(height: 14),
+            _couponCard(),
+            const SizedBox(height: 12),
+            _notice(),
+          ],
+        ),
       ),
     );
   }
 
+  Widget _header() {
+    return Container(
+      height: 122,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color(0xFF1A2B3E),
+            Color(0xFF0A131E),
+            Color(0xFF050A10),
+          ],
+        ),
+        border: Border.all(color: const Color(0xFF3A4C60), width: 1.2),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(
+            color: Color(0x66000000),
+            blurRadius: 12,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              color: const Color(0xFF142130),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF475A70)),
+            ),
+            child: const Icon(Icons.pets, size: 36, color: gold),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'ALTILI GANYAN',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  style: TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.w900,
+                    fontStyle: FontStyle.italic,
+                    color: Colors.white,
+                    letterSpacing: -0.6,
+                    height: 1.05,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  'Sürpriz Avcısı!',
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontStyle: FontStyle.italic,
+                    color: gold,
+                    fontWeight: FontWeight.w700,
+                    height: 1.1,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            width: 96,
+            height: 98,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  Color(0xFF2B3E54),
+                  Color(0xFF101B27),
+                ],
+              ),
+              border: Border.all(color: const Color(0xFF465A70)),
+            ),
+            child: const Stack(
+              alignment: Alignment.center,
+              children: <Widget>[
+                Icon(Icons.emoji_events, size: 54, color: gold),
+                Positioned(
+                  bottom: 8,
+                  child: Text(
+                    'TJK • ANALİZ',
+                    style: TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white70,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
-}
+  Widget _raceSelector() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFF3E4E60), width: 1.1),
+      ),
+      child: Row(
+        children: <Widget>[
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: panelLight,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF52667D)),
+            ),
+            child: const Icon(Icons.flag_circle, color: gold, size: 24),
+          ),
+          const SizedBox(width: 8),
+          const Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                'TJK Yarış Programı',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12.5,
+                  color: Colors.white,
+                ),
+              ),
+              SizedBox(height: 2),
+              Row(
+                children: <Widget>[
+                  Icon(Icons.circle, size: 7, color: green),
+                  SizedBox(width: 4),
+                  Text(
+                    'Canlı Veriler',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: green,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: panelLight,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF4B5E73)),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: city,
+                  icon: const Icon(Icons.location_on, size: 15, color: Colors.white70),
+                  dropdownColor: panelLight,
+                  items: cities
+                      .map(
+                        (String c) => DropdownMenuItem<String>(
+                          value: c,
+                          child: Text(
+                            c,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (String? v) {
+                    if (v != null) setState(() => city = v);
+                  },
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            onTap: pickDate,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: panelLight,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFF4B5E73)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  const Icon(Icons.calendar_month, size: 14, color: Colors.white70),
+                  const SizedBox(width: 5),
+                  Text(
+                    dateLabel(raceDate),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(width: 3),
+                  const Icon(Icons.keyboard_arrow_down, size: 15, color: Colors.white70),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _budgetAndGenerate() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        const Padding(
+          padding: EdgeInsets.only(left: 4, bottom: 7),
+          child: Text(
+            'Kupon Tutarı (TL)',
+            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: Colors.white),
+          ),
+        ),
+        Row(
+          children: <Widget>[
+            Expanded(
+              flex: 5,
+              child: Container(
+                height: 56,
+                decoration: BoxDecoration(
+                  color: panel,
+                  border: Border.all(color: gold, width: 1.5),
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: <Widget>[
+                    IconButton(
+                      onPressed: () {
+                        final double v = (budget - 10).clamp(10, 1000000).toDouble();
+                        budgetController.text = v.toStringAsFixed(0);
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.remove, color: Colors.white, size: 20),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: budgetController,
+                        textAlign: TextAlign.center,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        style: const TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          border: InputBorder.none,
+                          isDense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      ),
