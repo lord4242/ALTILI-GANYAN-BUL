@@ -384,23 +384,27 @@ class _CouponPageState extends State<CouponPage> {
               alignment: Alignment.centerLeft,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: const <Widget>[
-                  Text(
+                children: <Widget>[
+                  const Text(
                     'TJK Yarış Programı',
                     maxLines: 1,
                     softWrap: false,
                     style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: Colors.white),
                   ),
-                  SizedBox(height: 2),
+                  const SizedBox(height: 2),
                   Row(
                     children: <Widget>[
-                      Icon(Icons.circle, size: 7, color: green),
-                      SizedBox(width: 4),
+                      Icon(Icons.circle, size: 7, color: providerConfigured ? green : orange),
+                      const SizedBox(width: 4),
                       Text(
-                        'Canlı Veriler',
+                        checkingProvider ? 'Kontrol ediliyor' : providerMessage,
                         maxLines: 1,
                         softWrap: false,
-                        style: TextStyle(fontSize: 10.5, color: green, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: providerConfigured ? green : orange,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ],
                   ),
