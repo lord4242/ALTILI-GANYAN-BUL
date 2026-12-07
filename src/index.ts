@@ -8,7 +8,7 @@ const corsHeaders = {
 
 const TJK_DAILY_DATA = "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami";
 
-type Venue = { name: string; id: string; url: string };
+type Venue = { name: string; id: string; url: string; programPdfUrl?: string };
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -75,6 +75,19 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   return [...found.values()];
 }
 
+async function enrichVenueProgram(venue: Venue): Promise<Venue> {
+  try {
+    const response = await fetch(venue.url, {
+      headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return venue;
+    const html = await response.text();
+    const matches = [...html.matchAll(/href=["']([^"']+\\.pdf[^"']*)["']/gi)];
+    const pdf = matches.map(m => new URL(m[1].replace(/&amp;/g, "&"), venue.url).toString()).find(v => /GunlukYarisProgrami|YarisProgrami/i.test(v));
+    return pdf ? { ...venue, programPdfUrl: pdf } : venue;
+  } catch { return venue; }
+}
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -105,13 +118,15 @@ export default {
       try {
         const venues = await getTjkVenues(tjkDate);
         const requestedId = url.searchParams.get("venueId");
-        const selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
+        let selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
+        if (requestedId) selected = [await enrichVenueProgram(selected[0])];
         return json({
           ok: true, source: "TJK", sourceType: "official_daily_program",
           date: isoDate, venues: selected, venueCount: selected.length,
           officialUrl: requestedId ? selected[0].url : null,
           structuredDataAvailable: false, predictionsEnabled: false,
+          programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
           message: "TJK'nın bu tarihte yayımladığı yarış merkezleri listelendi. At/koşu verilerinin yapılandırılması sonraki adımdır.",
         });
       } catch (error) {
