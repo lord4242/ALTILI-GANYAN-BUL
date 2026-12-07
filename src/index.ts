@@ -1,4 +1,4 @@
-export interface Env { DATA_PROVIDER_CONFIGURED?: string }
+export interface Env { DATA_PROVIDER_CONFIGURED?: string; AI_API_KEY?: string; AI_MODEL?: string; AI_BASE_URL?: string }
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -85,18 +85,18 @@ type Race = { number: number; title: string; time: string | null; distance: stri
 function cleanCell(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
 }
 function parseRaceProgram(html: string): Race[] {
   const races: Race[] = [];
-  const sections = [...html.matchAll(/<(?:h[1-6]|div|section)[^>]*>([\\s\\S]*?)<\\/(?:h[1-6]|div|section)>/gi)];
-  const headings = [...html.matchAll(/(?:<h[1-6][^>]*>|class=["'][^"']*(?:race-title|kosu-baslik)[^"']*["'][^>]*>)([\\s\\S]{0,300}?)(?:<\\/h[1-6]>|<\\/div>)/gi)];
-  const tablePattern = /<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi;
+  const sections = [...html.matchAll(/<(?:h[1-6]|div|section)[^>]*>([\s\S]*?)<\/(?:h[1-6]|div|section)>/gi)];
+  const headings = [...html.matchAll(/(?:<h[1-6][^>]*>|class=["'][^"']*(?:race-title|kosu-baslik)[^"']*["'][^>]*>)([\s\S]{0,300}?)(?:<\/h[1-6]>|<\/div>)/gi)];
+  const tablePattern = /<table\b[^>]*>([\s\S]*?)<\/table>/gi;
   let raceNumber = 0;
   for (const table of html.matchAll(tablePattern)) {
-    const rows = [...table[1].matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)];
+    const rows = [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
     if (rows.length < 2) continue;
-    const cells = rows.map(row => [...row[1].matchAll(/<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)].map(m => cleanCell(m[1])));
+    const cells = rows.map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => cleanCell(m[1])));
     if (cells.length < 2) continue;
     const header = cells[0].join(" ").toLocaleLowerCase("tr");
     if (!/(at|agf|jokey|kilo|handikap|no)/i.test(header)) continue;
@@ -104,7 +104,7 @@ function parseRaceProgram(html: string): Race[] {
     const runners: Runner[] = [];
     for (const row of cells.slice(1)) {
       if (row.length < 3) continue;
-      const numberIndex = row.findIndex(v => /^\\d{1,2}$/.test(v));
+      const numberIndex = row.findIndex(v => /^\d{1,2}$/.test(v));
       if (numberIndex < 0) continue;
       const number = Number(row[numberIndex]);
       const name = row.find((v,i) => i > numberIndex && /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(v) && !/^(KG|DB|SK|AGF)$/i.test(v));
@@ -115,10 +115,10 @@ function parseRaceProgram(html: string): Race[] {
         return Number.isFinite(n) ? n : null;
       };
       runners.push({
-        number, name, jockey: row.find(v => /[A-ZÇĞİÖŞÜ]{1,}\\./.test(v)) ?? null,
-        weight: row.find(v => /^\\d{2}(?:[,.]\\d)?$/.test(v)) ?? null,
+        number, name, jockey: row.find(v => /[A-ZÇĞİÖŞÜ]{1,}\./.test(v)) ?? null,
+        weight: row.find(v => /^\d{2}(?:[,.]\d)?$/.test(v)) ?? null,
         draw: null, recentForm: row.find(v => /[0-9-]{4,}/.test(v)) ?? null,
-        handicap: numeric(row.find(v => /^\\d{1,3}$/.test(v) && Number(v) > 20)),
+        handicap: numeric(row.find(v => /^\d{1,3}$/.test(v) && Number(v) > 20)),
         agf: numeric(row.find(v => /%/.test(v))),
         odds: numeric(row[row.length - 1]), raw: row,
       });
@@ -139,6 +139,31 @@ function scoreRunner(runner: Runner): number {
   return Math.round(score * 100) / 100;
 }
 
+type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string };
+async function getAiPicks(env: Env, date: string, venue: string, races: Race[]): Promise<AiPick[] | null> {
+  if (!env.AI_API_KEY) return null;
+  const base = (env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
+  const model = env.AI_MODEL || 'gpt-4o-mini';
+  const payload = { model, temperature: 0.2, response_format: { type: 'json_object' }, messages: [
+    { role: 'system', content: 'Yalnızca verilen yarış verilerini kullan. At veya istatistik uydurma, kazanma garantisi verme. Her koşu için mevcut at numaralarından 1-3 seçim yap. JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}' },
+    { role: 'user', content: JSON.stringify({ date, venue, races: races.map(r => ({ raceNumber: r.number, title: r.title, runners: r.runners.map(h => ({ number:h.number, name:h.name, jockey:h.jockey, weight:h.weight, handicap:h.handicap, agf:h.agf, odds:h.odds, recentForm:h.recentForm })) })) } }
+  ] };
+  const response = await fetch(base + '/chat/completions', { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + env.AI_API_KEY }, body:JSON.stringify(payload), signal:AbortSignal.timeout(25000) });
+  if (!response.ok) throw new Error('AI sağlayıcısı HTTP ' + response.status);
+  const result = await response.json() as { choices?: { message?: { content?: string } }[] };
+  const content = result.choices?.[0]?.message?.content;
+  if (!content) throw new Error('AI sağlayıcısı boş yanıt verdi.');
+  const parsed = JSON.parse(content) as { picks?: AiPick[] };
+  if (!Array.isArray(parsed.picks)) throw new Error('AI yanıt biçimi geçersiz.');
+  const validated: AiPick[] = [];
+  for (const pick of parsed.picks) {
+    const race = races.find(r => r.number === pick.raceNumber);
+    if (!race || !Array.isArray(pick.horseNumbers)) continue;
+    const numbers = [...new Set(pick.horseNumbers.map(Number).filter(n => race.runners.some(h => h.number === n)))].slice(0,3);
+    if (numbers.length) validated.push({ raceNumber:race.number, horseNumbers:numbers, reason:String(pick.reason || 'Verilen yarış verilerine göre değerlendirildi.').slice(0,240) });
+  }
+  return validated.length ? validated : null;
+}
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   try {
     const response = await fetch(venue.url, {
@@ -167,9 +192,10 @@ export default {
       return json({
         ok: true, service: "altili-ganyan-bul",
         providerConfigured: env.DATA_PROVIDER_CONFIGURED === "true",
-        publicSourceAvailable: true, predictionsEnabled: false,
+        aiConfigured: Boolean(env.AI_API_KEY),
+        publicSourceAvailable: true, predictionsEnabled: Boolean(env.AI_API_KEY),
         source: "TJK official daily race programme",
-        message: "Yarış merkezleri TJK günlük programından alınır. Yapılandırılmış at verisi ve doğrulanmış tahmin henüz etkin değil.",
+        message: env.AI_API_KEY ? "Yapay zekâ anahtarı tanımlı; TJK program verisi üzerinden analiz hazır." : "TJK yarış merkezleri bağlı. Gerçek yapay zekâ için AI_API_KEY tanımlanmalı.",
         timestamp: new Date().toISOString(),
       });
     }
@@ -228,11 +254,16 @@ export default {
         const races = parseRaceProgram(await response.text());
         if (races.length < 6 || races.some(r => r.runners.length === 0))
           return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
-        const legs = races.slice(0, 6).map(race => ({
-          raceNumber: race.number,
-          horses: [...race.runners].sort((a,b) => scoreRunner(b)-scoreRunner(a)).slice(0, 3)
-            .map(h => ({ number: h.number, name: h.name, score: scoreRunner(h), agf: h.agf, odds: h.odds, recentForm: h.recentForm })),
-        }));
+        let aiPicks: AiPick[] | null = null;
+        let aiError: string | null = null;
+        try { aiPicks = await getAiPicks(env, isoDate, venue.name, races.slice(0, 6)); }
+        catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
+        const legs = races.slice(0, 6).map(race => {
+          const aiPick = aiPicks?.find(p => p.raceNumber === race.number);
+          const chosen = aiPick ? race.runners.filter(h => aiPick.horseNumbers.includes(h.number)) : [...race.runners].sort((a,b) => scoreRunner(b)-scoreRunner(a)).slice(0, 3);
+          return { raceNumber: race.number, reason: aiPick?.reason ?? "AI erişilemedi; istatistiksel puanlama kullanıldı.",
+            horses: chosen.map(h => ({ number:h.number, name:h.name, score:scoreRunner(h), agf:h.agf, odds:h.odds, recentForm:h.recentForm })) };
+        });
         let trimmed = legs.map(l => l.horses);
         while (trimmed.reduce((n, h) => n * h.length, 1) > (body.budget ?? 0) && trimmed.some(h => h.length > 1)) {
           const largest = trimmed.map(h => h.length).reduce((a,b)=>Math.max(a,b),0);
@@ -241,8 +272,9 @@ export default {
         }
         const finalLegs = legs.map((l,i)=>({...l, horses:trimmed[i]}));
         return json({
-          ok: true, generated: true, method: "transparent_form_agf_handicap_odds_score",
-          disclaimer: "Bu istatistiksel sıralamadır; kazanma garantisi değildir. Yalnızca ayrıştırılan TJK sayfa verisi kullanıldı.",
+          ok: true, generated: true, method: aiPicks ? "ai_with_validated_tjk_data" : "transparent_form_agf_handicap_odds_score",
+          aiUsed: Boolean(aiPicks), aiError,
+          disclaimer: aiPicks ? "Yapay zekâ yalnızca ayrıştırılan TJK yarış verilerini değerlendirdi. Tahmin garantisi değildir." : "AI anahtarı yok veya AI yanıtı alınamadı; istatistiksel puanlama kullanıldı. Tahmin garantisi değildir.",
           source: "TJK", sourceCount: 1, sources: [{id:"tjk",status:"read",role:"official_program"}],
           date: isoDate, venue: venue.name, legs: finalLegs,
           combinations: trimmed.reduce((n,h)=>n*h.length,1), unitCost: 1,
