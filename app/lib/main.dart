@@ -91,18 +91,10 @@ class _CouponPageState extends State<CouponPage> {
     LegPreset(label: '6. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
   ];
 
-  final List<String> cities = const <String>[
-    'İstanbul',
-    'Ankara',
-    'İzmir',
-    'Adana',
-    'Bursa',
-    'Şanlıurfa',
-    'Antalya',
-    'Kocaeli',
-    'Diyarbakır',
-    'Elazığ',
-  ];
+  List<Map<String, dynamic>> venues = <Map<String, dynamic>>[];
+  String? selectedVenueId;
+  bool loadingVenues = false;
+  String venuesMessage = 'TJK programı yükleniyor';
 
   final List<String> monthsTr = const <String>[
     'Ocak',
@@ -119,7 +111,6 @@ class _CouponPageState extends State<CouponPage> {
     'Aralık',
   ];
 
-  String city = 'İstanbul';
   DateTime raceDate = DateTime.now();
 
   bool get hasAllLegs => selections.every((Set<int> leg) => leg.isNotEmpty);
@@ -138,39 +129,58 @@ class _CouponPageState extends State<CouponPage> {
   void initState() {
     super.initState();
     _checkProvider();
+    _loadVenues();
+  }
+
+  String _isoDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  Future<void> _loadVenues() async {
+    if (mounted) setState(() { loadingVenues = true; venuesMessage = 'TJK programı yükleniyor'; });
+    try {
+      final response = await http.get(
+        Uri.parse('$apiBaseUrl/api/races').replace(
+          queryParameters: <String, String>{'date': _isoDate(raceDate)},
+        ),
+      ).timeout(const Duration(seconds: 20));
+      final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200 || data['ok'] != true) {
+        throw Exception(data['message']?.toString() ?? 'TJK programı alınamadı.');
+      }
+      final List<dynamic> rows = data['venues'] as List<dynamic>? ?? <dynamic>[];
+      if (!mounted) return;
+      setState(() {
+        venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
+        selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'] == selectedVenueId)
+            ? selectedVenueId : venues.first['id'].toString());
+        venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programı bulunamadı' : '${venues.length} TJK yarış merkezi';
+        loadingVenues = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        venues = <Map<String, dynamic>>[];
+        selectedVenueId = null;
+        venuesMessage = 'TJK programı alınamadı';
+        loadingVenues = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: panelLight, content: Text('TJK programı: $error')),
+      );
+    }
   }
 
   Future<void> _openOfficialProgram() async {
-    final String date =
-        '${raceDate.year.toString().padLeft(4, '0')}-'
-        '${raceDate.month.toString().padLeft(2, '0')}-'
-        '${raceDate.day.toString().padLeft(2, '0')}';
-    try {
-      final Uri apiUri = Uri.parse('$apiBaseUrl/api/races').replace(
-        queryParameters: <String, String>{'city': city, 'date': date},
-      );
-      final response = await http.get(apiUri).timeout(const Duration(seconds: 15));
-      final Map<String, dynamic> data =
-          jsonDecode(response.body) as Map<String, dynamic>;
-      final String? officialUrl = data['officialUrl'] as String?;
-      if (response.statusCode != 200 || officialUrl == null) {
-        throw Exception(data['message']?.toString() ?? 'TJK programı şu anda açılamıyor.');
-      }
-      final bool opened = await launchUrl(
-        Uri.parse(officialUrl),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!opened) throw Exception('TJK bağlantısı açılamadı.');
-    } catch (error) {
-      if (!mounted) return;
+    final selected = venues.where((e) => e['id'].toString() == selectedVenueId).toList();
+    if (selected.isEmpty) return;
+    final String? officialUrl = selected.first['url'] as String?;
+    if (officialUrl == null) return;
+    final bool opened = await launchUrl(Uri.parse(officialUrl), mode: LaunchMode.externalApplication);
+    if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: panelLight,
-          content: Text(
-            'Resmi TJK programı açılamadı: $error',
-            style: const TextStyle(color: Colors.white, fontSize: 12),
-          ),
-        ),
+        const SnackBar(backgroundColor: panelLight, content: Text('TJK bağlantısı açılamadı.')),
       );
     }
   }
@@ -235,6 +245,7 @@ class _CouponPageState extends State<CouponPage> {
     );
     if (picked != null) {
       setState(() => raceDate = picked);
+      _loadVenues();
     }
   }
 
@@ -452,7 +463,7 @@ class _CouponPageState extends State<CouponPage> {
                       Icon(Icons.circle, size: 7, color: providerConfigured ? green : orange),
                       const SizedBox(width: 4),
                       Text(
-                        checkingProvider ? 'Kontrol ediliyor' : providerMessage,
+                        checkingProvider ? 'Kontrol ediliyor' : (venues.isEmpty ? venuesMessage : providerMessage),
                         maxLines: 1,
                         softWrap: false,
                         style: TextStyle(
@@ -481,13 +492,13 @@ class _CouponPageState extends State<CouponPage> {
               child: DropdownButtonHideUnderline(
                 child: DropdownButton<String>(
                   isExpanded: true,
-                  value: city,
+                  value: selectedVenueId,
                   icon: const Icon(Icons.keyboard_arrow_down, size: 14, color: Colors.white70),
                   dropdownColor: panelLight,
-                  items: cities
+                  items: venues
                       .map(
-                        (String c) => DropdownMenuItem<String>(
-                          value: c,
+                        (Map<String, dynamic> venue) => DropdownMenuItem<String>(
+                          value: venue['id'].toString(),
                           child: Row(
                             children: <Widget>[
                               const Icon(Icons.location_on_outlined, size: 12, color: Colors.white70),
@@ -497,7 +508,7 @@ class _CouponPageState extends State<CouponPage> {
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerLeft,
                                   child: Text(
-                                    c,
+                                    venue['name'].toString(),
                                     maxLines: 1,
                                     softWrap: false,
                                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
@@ -510,7 +521,7 @@ class _CouponPageState extends State<CouponPage> {
                       )
                       .toList(),
                   onChanged: (String? v) {
-                    if (v != null) setState(() => city = v);
+                    if (v != null) setState(() => selectedVenueId = v);
                   },
                 ),
               ),
