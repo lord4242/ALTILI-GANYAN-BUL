@@ -1,4 +1,4 @@
-export interface Env { DATA_PROVIDER_CONFIGURED?: string; AI_API_KEY?: string; AI_MODEL?: string; AI_BASE_URL?: string }
+export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -141,45 +141,46 @@ function scoreRunner(runner: Runner): number {
 
 type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string };
 async function getAiPicks(env: Env, date: string, venue: string, races: Race[]): Promise<AiPick[] | null> {
-  if (!env.AI_API_KEY) return null;
-  const base = (env.AI_BASE_URL || 'https://api.openai.com/v1').replace(/\/$/, '');
-  const model = env.AI_MODEL || 'gpt-4o-mini';
+  if (!env.GEMINI_API_KEY) return null;
+  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
   const raceData = races.map((race) => ({
     raceNumber: race.number,
     title: race.title,
     runners: race.runners.map((horse) => ({
-      number: horse.number,
-      name: horse.name,
-      jockey: horse.jockey,
-      weight: horse.weight,
-      handicap: horse.handicap,
-      agf: horse.agf,
-      odds: horse.odds,
-      recentForm: horse.recentForm
+      number: horse.number, name: horse.name, jockey: horse.jockey,
+      weight: horse.weight, handicap: horse.handicap, agf: horse.agf,
+      odds: horse.odds, recentForm: horse.recentForm
     }))
   }));
-  const payload = {
-    model,
-    temperature: 0.2,
-    response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: 'Yalnızca verilen yarış verilerini kullan. At veya istatistik uydurma, kazanma garantisi verme. Her koşu için mevcut at numaralarından 1-3 seçim yap. JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}' },
-      { role: 'user', content: JSON.stringify({ date, venue, races: raceData }) }
-    ]
-  };
-  const response = await fetch(base + '/chat/completions', { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + env.AI_API_KEY }, body:JSON.stringify(payload), signal:AbortSignal.timeout(25000) });
-  if (!response.ok) throw new Error('AI sağlayıcısı HTTP ' + response.status);
-  const result = await response.json() as { choices?: { message?: { content?: string } }[] };
-  const content = result.choices?.[0]?.message?.content;
-  if (!content) throw new Error('AI sağlayıcısı boş yanıt verdi.');
+  const prompt = [
+    "Türk at yarışı verilerini analiz eden yardımcı olarak davran.",
+    "Yalnızca verilen yarış verilerini kullan; at, istatistik veya sonuç uydurma.",
+    "Her koşu için mevcut at numaralarından 1-3 seçim yap. Kazanma garantisi verme.",
+    'Yalnızca şu JSON biçiminde yanıt ver: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}',
+    JSON.stringify({ date, venue, races: raceData })
+  ].join("\n\n");
+  const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
+    }),
+    signal: AbortSignal.timeout(25000)
+  });
+  if (!response.ok) throw new Error("Gemini API HTTP " + response.status);
+  const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const content = result.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("");
+  if (!content) throw new Error("Gemini boş yanıt verdi.");
   const parsed = JSON.parse(content) as { picks?: AiPick[] };
-  if (!Array.isArray(parsed.picks)) throw new Error('AI yanıt biçimi geçersiz.');
+  if (!Array.isArray(parsed.picks)) throw new Error("Gemini yanıt biçimi geçersiz.");
   const validated: AiPick[] = [];
   for (const pick of parsed.picks) {
     const race = races.find(r => r.number === pick.raceNumber);
     if (!race || !Array.isArray(pick.horseNumbers)) continue;
-    const numbers = [...new Set(pick.horseNumbers.map(Number).filter(n => race.runners.some(h => h.number === n)))].slice(0,3);
-    if (numbers.length) validated.push({ raceNumber:race.number, horseNumbers:numbers, reason:String(pick.reason || 'Verilen yarış verilerine göre değerlendirildi.').slice(0,240) });
+    const numbers = [...new Set(pick.horseNumbers.map(Number).filter(n => race.runners.some(h => h.number === n)))].slice(0, 3);
+    if (numbers.length) validated.push({ raceNumber: race.number, horseNumbers: numbers, reason: String(pick.reason || "Verilen yarış verilerine göre değerlendirildi.").slice(0, 240) });
   }
   return validated.length ? validated : null;
 }
@@ -211,10 +212,10 @@ export default {
       return json({
         ok: true, service: "altili-ganyan-bul",
         providerConfigured: env.DATA_PROVIDER_CONFIGURED === "true",
-        aiConfigured: Boolean(env.AI_API_KEY),
-        publicSourceAvailable: true, predictionsEnabled: Boolean(env.AI_API_KEY),
+        aiConfigured: Boolean(env.GEMINI_API_KEY),
+        publicSourceAvailable: true, predictionsEnabled: Boolean(env.GEMINI_API_KEY),
         source: "TJK official daily race programme",
-        message: env.AI_API_KEY ? "Yapay zekâ anahtarı tanımlı; TJK program verisi üzerinden analiz hazır." : "TJK yarış merkezleri bağlı. Gerçek yapay zekâ için AI_API_KEY tanımlanmalı.",
+        aiProvider: "Google Gemini", aiModel: env.GEMINI_MODEL || "gemini-2.5-flash",\n        message: env.GEMINI_API_KEY ? "Gemini anahtarı tanımlı; TJK program verisi üzerinden analiz hazır." : "Gemini için GEMINI_API_KEY tanımlanmalı.",
         timestamp: new Date().toISOString(),
       });
     }
@@ -280,7 +281,7 @@ export default {
         const legs = races.slice(0, 6).map(race => {
           const aiPick = aiPicks?.find(p => p.raceNumber === race.number);
           const chosen = aiPick ? race.runners.filter(h => aiPick.horseNumbers.includes(h.number)) : [...race.runners].sort((a,b) => scoreRunner(b)-scoreRunner(a)).slice(0, 3);
-          return { raceNumber: race.number, reason: aiPick?.reason ?? "AI erişilemedi; istatistiksel puanlama kullanıldı.",
+          return { raceNumber: race.number, reason: aiPick?.reason ?? "Gemini erişilemedi; istatistiksel puanlama kullanıldı.",
             horses: chosen.map(h => ({ number:h.number, name:h.name, score:scoreRunner(h), agf:h.agf, odds:h.odds, recentForm:h.recentForm })) };
         });
         let trimmed = legs.map(l => l.horses);
@@ -293,7 +294,7 @@ export default {
         return json({
           ok: true, generated: true, method: aiPicks ? "ai_with_validated_tjk_data" : "transparent_form_agf_handicap_odds_score",
           aiUsed: Boolean(aiPicks), aiError,
-          disclaimer: aiPicks ? "Yapay zekâ yalnızca ayrıştırılan TJK yarış verilerini değerlendirdi. Tahmin garantisi değildir." : "AI anahtarı yok veya AI yanıtı alınamadı; istatistiksel puanlama kullanıldı. Tahmin garantisi değildir.",
+          disclaimer: aiPicks ? "Yapay zekâ yalnızca ayrıştırılan TJK yarış verilerini değerlendirdi. Tahmin garantisi değildir." : "Gemini anahtarı yok veya Gemini yanıtı alınamadı; istatistiksel puanlama kullanıldı. Tahmin garantisi değildir.",
           source: "TJK", sourceCount: 1, sources: [{id:"tjk",status:"read",role:"official_program"}],
           date: isoDate, venue: venue.name, legs: finalLegs,
           combinations: trimmed.reduce((n,h)=>n*h.length,1), unitCost: 1,
