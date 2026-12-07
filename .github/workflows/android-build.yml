@@ -23,15 +23,18 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           manifest = Path("android/app/src/main/AndroidManifest.xml")
-          text = manifest.read_text()
-          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
-          if permission not in text:
-              text = text.replace('<manifest ', '<manifest '+permission, 1)
-              manifest.write_text(text)
+          content = manifest.read_text()
+          permission = '    <uses-permission android:name="android.permission.INTERNET" />'
+          if "android.permission.INTERNET" not in content:
+              content, count = re.subn(r'(<manifest\\b[^>]*>)', r'\\1\\n'+permission, content, count=1)
+              if count != 1:
+                  raise SystemExit("Android manifest opening tag not found")
+              manifest.write_text(content)
           print("INTERNET permission present in release manifest")
           PY
-          grep -n 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
+          python3 -c "import xml.etree.ElementTree as ET; ET.parse('android/app/src/main/AndroidManifest.xml'); print('AndroidManifest.xml is valid XML')"
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
