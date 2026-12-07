@@ -463,7 +463,7 @@ class _CouponPageState extends State<CouponPage> {
                       Icon(Icons.circle, size: 7, color: providerConfigured ? green : orange),
                       const SizedBox(width: 4),
                       Text(
-                        checkingProvider ? 'Kontrol ediliyor' : (venues.isEmpty ? venuesMessage : providerMessage),
+                        loadingVenues ? 'TJK programı yükleniyor' : venuesMessage,
                         maxLines: 1,
                         softWrap: false,
                         style: TextStyle(
