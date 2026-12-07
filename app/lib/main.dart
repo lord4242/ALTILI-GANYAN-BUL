@@ -291,7 +291,7 @@ class _CouponPageState extends State<CouponPage> {
         }
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: panelLight, content: Text('Kupon hazır • ${data['combinations']} kombinasyon • TJK verisi')),
+        SnackBar(backgroundColor: panelLight, content: Text('Kupon hazır • ${data['combinations']} kombinasyon • ${data['aiUsed'] == true ? 'Yapay zekâ analizi' : 'İstatistiksel analiz'}')),
       );
     } catch (error) {
       ScaffoldMessenger.of(context).showSnackBar(
