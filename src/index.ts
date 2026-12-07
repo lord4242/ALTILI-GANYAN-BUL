@@ -184,14 +184,25 @@ export default {
         const requestedId = url.searchParams.get("venueId");
         let selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
-        if (requestedId) selected = [await enrichVenueProgram(selected[0])];
+        let races: Race[] = [];
+        if (requestedId) {
+          selected = [await enrichVenueProgram(selected[0])];
+          try {
+            const programResponse = await fetch(selected[0].url, {
+              headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)", "Accept-Language": "tr-TR,tr;q=0.9" },
+              signal: AbortSignal.timeout(15000),
+            });
+            if (programResponse.ok) races = parseRaceProgram(await programResponse.text());
+          } catch { /* Structured data remains unavailable if TJK cannot be read. */ }
+        }
         return json({
           ok: true, source: "TJK", sourceType: "official_daily_program",
           date: isoDate, venues: selected, venueCount: selected.length,
           officialUrl: requestedId ? selected[0].url : null,
-          structuredDataAvailable: false, predictionsEnabled: false,
+          races, raceCount: races.length, runnerCount: races.reduce((n, race) => n + race.runners.length, 0),
+          structuredDataAvailable: races.length > 0, predictionsEnabled: false,
           programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
-          message: "TJK'nın bu tarihte yayımladığı yarış merkezleri listelendi. At/koşu verilerinin yapılandırılması sonraki adımdır.",
+          message: races.length ? "Yarış programı sayfası tarandı; ayrıştırılabilen koşular döndürüldü." : "Yarış merkezi bulundu ancak TJK sayfasından yapılandırılmış koşu/at tablosu okunamadı.",
         });
       } catch (error) {
         return json({ ok: false, source: "TJK", date: isoDate, error: "TJK_PUBLIC_PROGRAM_UNAVAILABLE", message: error instanceof Error ? error.message : "TJK programı okunamadı." }, 503);
