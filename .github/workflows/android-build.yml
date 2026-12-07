@@ -18,6 +18,20 @@ jobs:
         run: |
           flutter create --platforms=android --project-name altili_ganyan_bul --org com.altili.ganyan /tmp/android-template
           cp -R /tmp/android-template/android app/android
+      - name: Enable internet access in release APK
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          permission = '<uses-permission android:name="android.permission.INTERNET"/>'
+          if permission not in text:
+              text = text.replace('<manifest ', '<manifest '+permission, 1)
+              manifest.write_text(text)
+          print("INTERNET permission present in release manifest")
+          PY
+          grep -n 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
