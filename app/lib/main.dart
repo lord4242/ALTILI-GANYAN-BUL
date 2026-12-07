@@ -175,12 +175,27 @@ class _CouponPageState extends State<CouponPage> {
   Future<void> _openOfficialProgram() async {
     final selected = venues.where((e) => e['id'].toString() == selectedVenueId).toList();
     if (selected.isEmpty) return;
-    final String? officialUrl = selected.first['url'] as String?;
-    if (officialUrl == null) return;
+    String officialUrl = selected.first['url']?.toString() ?? '';
+    try {
+      final response = await http.get(
+        Uri.parse('$apiBaseUrl/api/races').replace(
+          queryParameters: <String, String>{
+            'date': _isoDate(raceDate),
+            'venueId': selectedVenueId!,
+          },
+        ),
+      ).timeout(const Duration(seconds: 20));
+      if (response.statusCode == 200) {
+        final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
+        officialUrl = (data['programPdfUrl'] ?? data['officialUrl'] ?? officialUrl).toString();
+      }
+    } catch (_) {
+      // Keep the official venue page as a safe fallback.
+    }
     final bool opened = await launchUrl(Uri.parse(officialUrl), mode: LaunchMode.externalApplication);
     if (!opened && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(backgroundColor: panelLight, content: Text('TJK bağlantısı açılamadı.')),
+        const SnackBar(backgroundColor: panelLight, content: Text('TJK resmi programı açılamadı.')),
       );
     }
   }
