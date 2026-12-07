@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "purpose": "Ordered reference links for race cards, analysis and coupon research",
+  "sources": [
+    {
+      "order": 1,
+      "id": "tjk",
+      "name": "TJK",
+      "url": "https://www.tjk.org/",
+      "integration": "link_only",
+      "note": "Primary official race-program reference. No automated data feed is configured."
+    },
+    {
+      "order": 2,
+      "id": "puanli_bulten",
+      "name": "Puanlı Bülten",
+      "url": "https://puanlibulten.com/",
+      "integration": "link_only"
+    },
+    {
+      "order": 3,
+      "id": "beygir",
+      "name": "Beygir",
+      "url": "https://www.beygir.com/",
+      "integration": "link_only"
+    },
+    {
+      "order": 4,
+      "id": "hipodrom",
+      "name": "Hipodrom",
+      "url": "https://www.hipodrom.com/",
+      "integration": "link_only",
+      "verification_note": "Website URL retained from the agreed list; confirm availability before enabling automated access."
+    },
+    {
+      "order": 5,
+      "id": "altili_ganyan",
+      "name": "Altılı Ganyan",
+      "url": "https://www.altiliganyan.com/",
+      "integration": "link_only",
+      "verification_note": "Website URL retained from the agreed list; confirm availability before enabling automated access."
+    },
+    {
+      "order": 6,
+      "id": "bilyoner",
+      "name": "Bilyoner At Yarışı Tahminleri",
+      "url": "https://www.bilyoner.com/tjk/at-yarisi-tahminleri",
+      "integration": "link_only"
+    },
+    {
+      "order": 7,
+      "id": "tjk_bulten",
+      "name": "TJK Bülten",
+      "url": "https://tjkbulten.com/",
+      "integration": "link_only",
+      "note": "Independent site; not an official TJK service."
+    }
+  ],
+  "excluded_sources": [
+    "e-Bayi",
+    "TJK official site as a separate duplicate entry"
+  ],
+  "important": "These are ordered outbound reference links only. Do not scrape, ingest, or present third-party odds/predictions as live app data without a permitted, stable provider and validation."
+}
