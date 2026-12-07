@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
@@ -60,24 +63,30 @@ class CouponPage extends StatefulWidget {
 }
 
 class _CouponPageState extends State<CouponPage> {
+  static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
+
+  bool providerConfigured = false;
+  bool checkingProvider = true;
+  String providerMessage = 'Veri bağlantısı kontrol ediliyor';
+
   final TextEditingController budgetController = TextEditingController(text: '100');
 
   final List<Set<int>> selections = <Set<int>>[
-    <int>{2, 5},
-    <int>{1, 4, 7},
-    <int>{3, 6},
-    <int>{2, 5, 8},
-    <int>{1},
-    <int>{3, 4},
+    <int>{},
+    <int>{},
+    <int>{},
+    <int>{},
+    <int>{},
+    <int>{},
   ];
 
   final List<LegPreset> legPresets = const <LegPreset>[
-    LegPreset(label: '1. Ayak', isFavorite: true, oddsText: 'Oran: 2,35 - 4,80', horses: <int>[2, 5]),
-    LegPreset(label: '2. Ayak', isFavorite: false, oddsText: 'Oran: 5,20 - 8,75', horses: <int>[1, 4, 7]),
-    LegPreset(label: '3. Ayak', isFavorite: true, oddsText: 'Oran: 2,10 - 4,40', horses: <int>[3, 6]),
-    LegPreset(label: '4. Ayak', isFavorite: false, oddsText: 'Oran: 6,30 - 12,40', horses: <int>[2, 5, 8]),
-    LegPreset(label: '5. Ayak', isFavorite: true, oddsText: 'Oran: 1,85', horses: <int>[1]),
-    LegPreset(label: '6. Ayak', isFavorite: false, oddsText: 'Oran: 4,90 - 7,60', horses: <int>[3, 4]),
+    LegPreset(label: '1. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
+    LegPreset(label: '2. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
+    LegPreset(label: '3. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
+    LegPreset(label: '4. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
+    LegPreset(label: '5. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
+    LegPreset(label: '6. Ayak', isFavorite: false, oddsText: 'Oran yok', horses: <int>[]),
   ];
 
   final List<String> cities = const <String>[
@@ -124,6 +133,39 @@ class _CouponPageState extends State<CouponPage> {
   bool get withinBudget => budget > 0 && total <= budget;
 
   @override
+  void initState() {
+    super.initState();
+    _checkProvider();
+  }
+
+  Future<void> _checkProvider() async {
+    try {
+      final response = await http
+          .get(Uri.parse('$apiBaseUrl/api/status'))
+          .timeout(const Duration(seconds: 10));
+      final Map<String, dynamic> data =
+          jsonDecode(response.body) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        providerConfigured = response.statusCode == 200 &&
+            data['providerConfigured'] == true &&
+            data['predictionsEnabled'] == true;
+        checkingProvider = false;
+        providerMessage = providerConfigured
+            ? 'Veri sağlayıcı hazır'
+            : 'Canlı veri bağlı değil';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        providerConfigured = false;
+        checkingProvider = false;
+        providerMessage = 'Sunucuya ulaşılamıyor';
+      });
+    }
+  }
+
+  @override
   void dispose() {
     budgetController.dispose();
     super.dispose();
@@ -158,9 +200,11 @@ class _CouponPageState extends State<CouponPage> {
   void generateCoupon() {
     final String msg = budget <= 0
         ? 'Lütfen geçerli bir TL bütçesi gir.'
-        : (!withinBudget
-            ? 'Kupon tutarı bütçeni aşıyor.'
-            : 'Gerçek TJK ve kaynak verisi henüz bağlanmadığı için yeni tahmin üretilmedi.');
+        : (!providerConfigured
+            ? 'Gerçek yarış verisi bağlı değil. Sahte tahmin üretilmeyecek.'
+            : (!withinBudget
+                ? 'Kupon tutarı bütçeni aşıyor.'
+                : 'Yarış verisi hazır; kupon üretimi henüz etkinleştirilmedi.'));
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -721,7 +765,7 @@ class _CouponPageState extends State<CouponPage> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  preset.isFavorite ? 'Favori' : '☆ Sürpriz',
+                  'Veri yok',
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(fontSize: 10.5, color: badgeColor, fontWeight: FontWeight.w800),
@@ -762,7 +806,7 @@ class _CouponPageState extends State<CouponPage> {
           SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Kupon, TJK oranları ve at performans verileri yapay zekâ ile analiz edilerek bütçenize göre oluşturulmuştur. Kazanç garantisi vermez.',
+              'Canlı yarış verisi ve doğrulanmış performans bilgisi gelmeden tahmin gösterilmez. Kupon önerileri kazanç garantisi vermez.',
               style: TextStyle(fontSize: 10.5, color: Colors.white70, height: 1.3),
             ),
           ),
