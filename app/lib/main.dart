@@ -31,6 +31,5 @@ class _CouponPageState extends State<CouponPage> {
  const SizedBox(height:16),SizedBox(height:52,child:ElevatedButton.icon(onPressed:loading?null:generate,icon:loading?const SizedBox(width:18,height:18,child:CircularProgressIndicator(strokeWidth:2)):const Icon(Icons.auto_awesome),label:const Text('AI KUPON ANALİZİ'),style:ElevatedButton.styleFrom(backgroundColor:gold,foregroundColor:navy,textStyle:const TextStyle(fontWeight:FontWeight.w900)))),
  const SizedBox(height:12),Text(status,textAlign:TextAlign.center,style:const TextStyle(color:Colors.white70,fontSize:12)),const SizedBox(height:12),const Text('Not: Tahminler kesin sonuç veya kazanç garantisi değildir. Canlı veri bağlantısı kurulmadan gerçek at/odds tahmini gösterilmez.',textAlign:TextAlign.center,style:TextStyle(color:Colors.white38,fontSize:11))
  ])));
- }
  Widget _line(String l,String v,{bool highlight=false})=>Padding(padding:const EdgeInsets.symmetric(vertical:4),child:Row(mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Text(l,style:TextStyle(color:highlight?gold:Colors.white70)),Text(v,style:TextStyle(fontWeight:FontWeight.bold,color:highlight?gold:Colors.white,fontSize:highlight?18:14))]));
 }
