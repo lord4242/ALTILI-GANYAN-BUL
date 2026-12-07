@@ -42,7 +42,8 @@ class _CouponPageState extends State<CouponPage> {
   String status = 'Canlı yarış verisi henüz bağlanmadı. At numaralarını kendin seçebilirsin.';
   bool showSources = false;
 
-  int get combinations => selections.fold<int>(1, (v, leg) => v * (leg.isEmpty ? 1 : leg.length));
+  bool get hasAllLegs => selections.every((leg) => leg.isNotEmpty);
+  int get combinations => hasAllLegs ? selections.fold<int>(1, (v, leg) => v * leg.length) : 0;
   double get total => combinations.toDouble();
   double get budget => double.tryParse(budgetController.text.replaceAll(',', '.')) ?? 0;
   bool get withinBudget => budget > 0 && total <= budget;
@@ -107,13 +108,13 @@ class _CouponPageState extends State<CouponPage> {
   );
 
   Widget _header() => Container(
-    height: 132, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    height: 112, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFF182637), Color(0xFF050A10)]), border: Border.all(color: const Color(0xFF344455))),
     child: Row(children: [
-      const Text('♞', style: TextStyle(fontSize: 66, color: gold)), const SizedBox(width: 8),
+      const Text('♞', style: TextStyle(fontSize: 56, color: gold)), const SizedBox(width: 8),
       const Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('ALTILI GANYAN', maxLines: 1, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Colors.white, letterSpacing: -0.8)),
-        Text('Sürpriz Avcısı!', style: TextStyle(fontSize: 21, fontStyle: FontStyle.italic, color: gold, fontWeight: FontWeight.w700)),
+        Text('ALTILI GANYAN', maxLines: 1, style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Colors.white, letterSpacing: -0.8)),
+        Text('Sürpriz Avcısı!', style: TextStyle(fontSize: 19, fontStyle: FontStyle.italic, color: gold, fontWeight: FontWeight.w700)),
         SizedBox(height: 7), Text('BÜTÇENE GÖRE KUPON HAZIRLA', style: TextStyle(fontSize: 9, color: Colors.white70, letterSpacing: 1.2)),
       ])),
       const Icon(Icons.emoji_events, color: gold, size: 46),
@@ -172,36 +173,71 @@ class _CouponPageState extends State<CouponPage> {
         const Icon(Icons.monetization_on_outlined, color: gold, size: 25), const SizedBox(width: 5),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           const Text('Kupon Tutarı', style: TextStyle(fontSize: 11, color: Colors.white70)),
-          Text('${total.toStringAsFixed(0)} TL', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: withinBudget ? green : Colors.orangeAccent)),
+          Text('${total.toStringAsFixed(0)} TL', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: hasAllLegs && withinBudget ? green : Colors.white70)),
         ]),
       ]),
       const SizedBox(height: 8),
-      Text('Her ayakta seçtiğin at numaralarına dokun. Boş ayaklar henüz seçilmedi.', style: TextStyle(color: Colors.white.withValues(alpha: .65), fontSize: 11)),
+      const Text('At seçmek veya değiştirmek için ilgili ayağa dokun.', style: TextStyle(color: Colors.white60, fontSize: 10)),
     ]),
   );
 
+  Future<void> chooseHorses(int leg) async {
+    await showModalBottomSheet<void>(
+      context: context, isScrollControlled: true, backgroundColor: panel,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refreshSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${leg + 1}. Ayak - At Seçimi', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              const Text('At numaralarını seçmek için dokun.', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              const SizedBox(height: 14),
+              Wrap(spacing: 8, runSpacing: 8, children: List.generate(20, (i) {
+                final horse = i + 1;
+                final selected = selections[leg].contains(horse);
+                return FilterChip(
+                  label: Text('$horse', style: TextStyle(color: selected ? Colors.black : Colors.white, fontWeight: FontWeight.bold)),
+                  selected: selected, selectedColor: gold, backgroundColor: const Color(0xFF253548), showCheckmark: false,
+                  onSelected: (_) { toggleHorse(leg, horse); refreshSheet(() {}); },
+                );
+              })),
+              const SizedBox(height: 14),
+              SizedBox(width: double.infinity, child: ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
+                onPressed: () => Navigator.pop(sheetContext), child: const Text('Seçimi Tamamla'),
+              )),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _legRow(int index) {
-    final selected = selections[index];
-    return Container(
-      margin: const EdgeInsets.only(bottom: 5), padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(color: index.isEven ? const Color(0xFF0A121C) : const Color(0xFF172536), borderRadius: BorderRadius.circular(10)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          SizedBox(width: 65, child: Text('${index + 1}. Ayak', style: const TextStyle(fontWeight: FontWeight.bold))),
-          Expanded(child: Text(selected.isEmpty ? 'At seçilmedi' : '${selected.length} at seçildi', style: TextStyle(fontSize: 12, color: selected.isEmpty ? Colors.white54 : gold))),
-          TextButton(onPressed: () => setState(() => selections[index].clear()), child: const Text('Temizle', style: TextStyle(fontSize: 11))),
+    final selected = selections[index].toList()..sort();
+    return InkWell(
+      onTap: () => chooseHorses(index), borderRadius: BorderRadius.circular(9),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(color: index.isEven ? const Color(0xFF0A121C) : const Color(0xFF172536), borderRadius: BorderRadius.circular(9)),
+        child: Row(children: [
+          SizedBox(width: 61, child: Text('${index + 1}. Ayak', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+          Expanded(child: selected.isEmpty
+            ? const Text('At seç', style: TextStyle(fontSize: 11, color: Colors.white54))
+            : Wrap(spacing: 3, children: selected.map((horse) => Container(
+                width: 25, height: 25, alignment: Alignment.center,
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
+                child: Text('$horse', style: const TextStyle(color: Colors.black, fontSize: 13, fontWeight: FontWeight.w900)),
+              )).toList())),
+          const SizedBox(width: 5),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(border: Border.all(color: gold), borderRadius: BorderRadius.circular(7)),
+            child: Text(selected.isEmpty ? 'Seç' : 'Düzenle', style: const TextStyle(fontSize: 9, color: gold, fontWeight: FontWeight.bold))),
         ]),
-        Wrap(spacing: 5, runSpacing: 3, children: List.generate(20, (n) {
-          final horse = n + 1;
-          final isSelected = selected.contains(horse);
-          return FilterChip(
-            label: Text('$horse', style: TextStyle(fontWeight: FontWeight.w900, color: isSelected ? Colors.black : Colors.white, fontSize: 12)),
-            selected: isSelected, onSelected: (_) => toggleHorse(index, horse), selectedColor: gold,
-            backgroundColor: const Color(0xFF253548), showCheckmark: false,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, visualDensity: VisualDensity.compact, padding: EdgeInsets.zero,
-          );
-        })),
-      ]),
+      ),
     );
   }
 
