@@ -56,6 +56,14 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   }
   if (html.length <= 1000) throw new Error(lastError);
   const found = new Map<string, Venue>();
+  // Exclude overseas racecourses found in the same TJK navigation.
+  const normalizeCity = (value: string) => value.toLocaleLowerCase("tr-TR")
+    .replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g")
+    .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").trim();
+  const allowedCities = new Set([
+    "adana", "ankara", "antalya", "bursa", "diyarbakir",
+    "elazig", "istanbul", "izmir", "kocaeli", "sanliurfa"
+  ]);
   const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/map\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
@@ -63,7 +71,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
       const target = new URL(href, "https://www.tjk.org");
       const name = target.searchParams.get("SehirAdi")?.trim();
       const id = target.searchParams.get("SehirId");
-      if (!name || !id) continue;
+      if (!name || !id || !allowedCities.has(normalizeCity(name))) continue;
       target.searchParams.set("Era", "today");
       target.searchParams.set("QueryParameter_Tarih", date);
       found.set(id, { name, id, url: target.toString() });
