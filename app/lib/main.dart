@@ -95,7 +95,7 @@ class _CouponPageState extends State<CouponPage> {
     });
   }
 
-  String dateLabel(DateTime d) => '\${d.day} \${const ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'][d.month - 1]}';
+  String dateLabel(DateTime d) => '${d.day} ${const ['Ocak','Şubat','Mart','Nisan','Mayıs','Haziran','Temmuz','Ağustos','Eylül','Ekim','Kasım','Aralık'][d.month - 1]}';
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -172,7 +172,7 @@ class _CouponPageState extends State<CouponPage> {
         const Icon(Icons.monetization_on_outlined, color: gold, size: 25), const SizedBox(width: 5),
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
           const Text('Kupon Tutarı', style: TextStyle(fontSize: 11, color: Colors.white70)),
-          Text('\${total.toStringAsFixed(0)} TL', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: withinBudget ? green : Colors.orangeAccent)),
+          Text('${total.toStringAsFixed(0)} TL', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: withinBudget ? green : Colors.orangeAccent)),
         ]),
       ]),
       const SizedBox(height: 8),
@@ -187,12 +187,13 @@ class _CouponPageState extends State<CouponPage> {
       decoration: BoxDecoration(color: index.isEven ? const Color(0xFF0A121C) : const Color(0xFF172536), borderRadius: BorderRadius.circular(10)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          SizedBox(width: 65, child: Text('\${index + 1}. Ayak', style: const TextStyle(fontWeight: FontWeight.bold))),
-          Expanded(child: Text(selected.isEmpty ? 'At seçilmedi' : '\${selected.length} at seçildi', style: TextStyle(fontSize: 12, color: selected.isEmpty ? Colors.white54 : gold))),
+          SizedBox(width: 65, child: Text('${index + 1}. Ayak', style: const TextStyle(fontWeight: FontWeight.bold))),
+          Expanded(child: Text(selected.isEmpty ? 'At seçilmedi' : '${selected.length} at seçildi', style: TextStyle(fontSize: 12, color: selected.isEmpty ? Colors.white54 : gold))),
           TextButton(onPressed: () => setState(() => selections[index].clear()), child: const Text('Temizle', style: TextStyle(fontSize: 11))),
         ]),
         Wrap(spacing: 5, runSpacing: 3, children: List.generate(20, (n) {
-          final horse = n + 1, isSelected = selected.contains(n + 1);
+          final horse = n + 1;
+          final isSelected = selected.contains(horse);
           return FilterChip(
             label: Text('$horse', style: TextStyle(fontWeight: FontWeight.w900, color: isSelected ? Colors.black : Colors.white, fontSize: 12)),
             selected: isSelected, onSelected: (_) => toggleHorse(index, horse), selectedColor: gold,
@@ -228,7 +229,7 @@ class _CouponPageState extends State<CouponPage> {
         final source = entry.value;
         return ListTile(
           dense: true,
-          leading: CircleAvatar(radius: 13, backgroundColor: gold, child: Text('\${entry.key + 1}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12))),
+          leading: CircleAvatar(radius: 13, backgroundColor: gold, child: Text('${entry.key + 1}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12))),
           title: Text(source.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
           trailing: const Icon(Icons.open_in_new, size: 17, color: gold),
           onTap: () => openSource(source),
