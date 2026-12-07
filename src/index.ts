@@ -75,6 +75,70 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   return [...found.values()];
 }
 
+type Runner = {
+  number: number; name: string; jockey: string | null; weight: string | null;
+  draw: string | null; recentForm: string | null; handicap: number | null;
+  agf: number | null; odds: number | null; raw: string[];
+};
+type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; runners: Runner[] };
+
+function cleanCell(value: string): string {
+  return value.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/\\s+/g, " ").trim();
+}
+function parseRaceProgram(html: string): Race[] {
+  const races: Race[] = [];
+  const sections = [...html.matchAll(/<(?:h[1-6]|div|section)[^>]*>([\\s\\S]*?)<\\/(?:h[1-6]|div|section)>/gi)];
+  const headings = [...html.matchAll(/(?:<h[1-6][^>]*>|class=["'][^"']*(?:race-title|kosu-baslik)[^"']*["'][^>]*>)([\\s\\S]{0,300}?)(?:<\\/h[1-6]>|<\\/div>)/gi)];
+  const tablePattern = /<table\\b[^>]*>([\\s\\S]*?)<\\/table>/gi;
+  let raceNumber = 0;
+  for (const table of html.matchAll(tablePattern)) {
+    const rows = [...table[1].matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)];
+    if (rows.length < 2) continue;
+    const cells = rows.map(row => [...row[1].matchAll(/<t[dh]\\b[^>]*>([\\s\\S]*?)<\\/t[dh]>/gi)].map(m => cleanCell(m[1])));
+    if (cells.length < 2) continue;
+    const header = cells[0].join(" ").toLocaleLowerCase("tr");
+    if (!/(at|agf|jokey|kilo|handikap|no)/i.test(header)) continue;
+    raceNumber++;
+    const runners: Runner[] = [];
+    for (const row of cells.slice(1)) {
+      if (row.length < 3) continue;
+      const numberIndex = row.findIndex(v => /^\\d{1,2}$/.test(v));
+      if (numberIndex < 0) continue;
+      const number = Number(row[numberIndex]);
+      const name = row.find((v,i) => i > numberIndex && /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(v) && !/^(KG|DB|SK|AGF)$/i.test(v));
+      if (!name) continue;
+      const numeric = (v: string | undefined): number | null => {
+        if (!v) return null;
+        const n = Number(v.replace("%","").replace(",",".").replace(/[^0-9.]/g,""));
+        return Number.isFinite(n) ? n : null;
+      };
+      runners.push({
+        number, name, jockey: row.find(v => /[A-ZÇĞİÖŞÜ]{1,}\\./.test(v)) ?? null,
+        weight: row.find(v => /^\\d{2}(?:[,.]\\d)?$/.test(v)) ?? null,
+        draw: null, recentForm: row.find(v => /[0-9-]{4,}/.test(v)) ?? null,
+        handicap: numeric(row.find(v => /^\\d{1,3}$/.test(v) && Number(v) > 20)),
+        agf: numeric(row.find(v => /%/.test(v))),
+        odds: numeric(row[row.length - 1]), raw: row,
+      });
+    }
+    if (runners.length) races.push({ number: raceNumber, title: headings[raceNumber-1]?.[1] ? cleanCell(headings[raceNumber-1][1]) : `Koşu ${raceNumber}`, time: null, distance: null, surface: null, runners });
+  }
+  return races;
+}
+function scoreRunner(runner: Runner): number {
+  let score = 0;
+  if (runner.agf !== null) score += Math.min(35, runner.agf * 0.7);
+  if (runner.handicap !== null) score += Math.min(25, runner.handicap * 0.25);
+  if (runner.odds !== null && runner.odds > 0) score += Math.max(0, 20 - Math.log1p(runner.odds) * 5);
+  if (runner.recentForm) {
+    const digits = runner.recentForm.match(/[0-9]/g)?.map(Number) ?? [];
+    if (digits.length) score += Math.max(0, 20 - digits.slice(0,6).reduce((a,b)=>a+b,0) * 0.5);
+  }
+  return Math.round(score * 100) / 100;
+}
+
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   try {
     const response = await fetch(venue.url, {
