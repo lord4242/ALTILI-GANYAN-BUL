@@ -241,36 +241,5 @@ class _CouponPageState extends State<CouponPage> {
     );
   }
 
-  Widget _notice() => Container(
-    padding: const EdgeInsets.all(13),
-    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFF536171))),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Row(children: [Icon(Icons.info_outline, color: Colors.white70), SizedBox(width: 8), Expanded(child: Text('Veri ve tahmin durumu', style: TextStyle(fontWeight: FontWeight.bold)))]),
-      const SizedBox(height: 7), Text(status, style: const TextStyle(fontSize: 12, height: 1.4, color: Colors.white70)),
-      const SizedBox(height: 6), const Text('Bu uygulama kazanç garantisi vermez. Canlı veri sağlayıcısı bağlanmadan at adı, oran veya yapay zekâ tahmini uydurulmaz.', style: TextStyle(fontSize: 11, color: Colors.white54, height: 1.35)),
-    ]),
-  );
 
-  Widget _sourcesCard() => Container(
-    decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(14), border: Border.all(color: const Color(0xFF465565))),
-    child: Column(children: [
-      ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 13), leading: const Icon(Icons.language, color: gold),
-        title: const Text('Yarış ve tahmin kaynakları', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-        subtitle: const Text('Sıralı kaynak bağlantıları', style: TextStyle(fontSize: 11)),
-        trailing: Icon(showSources ? Icons.expand_less : Icons.expand_more),
-        onTap: () => setState(() => showSources = !showSources),
-      ),
-      if (showSources) ...raceSources.asMap().entries.map((entry) {
-        final source = entry.value;
-        return ListTile(
-          dense: true,
-          leading: CircleAvatar(radius: 13, backgroundColor: gold, child: Text('${entry.key + 1}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 12))),
-          title: Text(source.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-          trailing: const Icon(Icons.open_in_new, size: 17, color: gold),
-          onTap: () => openSource(source),
-        );
-      }),
-    ]),
-  );
 }
