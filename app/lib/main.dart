@@ -264,21 +264,42 @@ class _CouponPageState extends State<CouponPage> {
     }
   }
 
-  void generateCoupon() {
-    final String msg = budget <= 0
-        ? 'Lütfen geçerli bir TL bütçesi gir.'
-        : (!providerConfigured
-            ? 'Gerçek yarış verisi bağlı değil. Sahte tahmin üretilmeyecek.'
-            : (!withinBudget
-                ? 'Kupon tutarı bütçeni aşıyor.'
-                : 'Yarış verisi hazır; kupon üretimi henüz etkinleştirilmedi.'));
+  bool generatingCoupon = false;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: panelLight,
-        content: Text(msg, style: const TextStyle(color: Colors.white, fontSize: 12)),
-      ),
-    );
+  Future<void> generateCoupon() async {
+    if (budget <= 0 || selectedVenueId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bütçe ve yarış merkezi seçilmeli.')));
+      return;
+    }
+    setState(() => generatingCoupon = true);
+    try {
+      final response = await http.post(
+        Uri.parse('$apiBaseUrl/coupon'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({'date': _isoDate(raceDate), 'venueId': selectedVenueId, 'budget': budget}),
+      ).timeout(const Duration(seconds: 35));
+      final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200 || data['ok'] != true) {
+        throw Exception(data['message']?.toString() ?? 'Gerçek yarış verisi çözümlenemedi.');
+      }
+      final List<dynamic> legs = data['legs'] as List<dynamic>;
+      setState(() {
+        for (var i = 0; i < 6; i++) {
+          final horses = (legs[i]['horses'] as List<dynamic>)
+              .map((dynamic h) => (h['number'] as num).toInt()).toSet();
+          selections[i]..clear()..addAll(horses);
+        }
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: panelLight, content: Text('Kupon hazır • ${data['combinations']} kombinasyon • TJK verisi')),
+      );
+    } catch (error) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: panelLight, content: Text('Kupon oluşturulamadı: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => generatingCoupon = false);
+    }
   }
 
   String dateLabel(DateTime d) {
@@ -653,7 +674,7 @@ class _CouponPageState extends State<CouponPage> {
             Expanded(
               flex: 6,
               child: InkWell(
-                onTap: generateCoupon,
+                onTap: generatingCoupon ? null : generateCoupon,
                 borderRadius: BorderRadius.circular(13),
                 child: Container(
                   height: 52,
