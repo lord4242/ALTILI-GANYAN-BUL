@@ -6,171 +6,108 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-const TJK_HOME = "https://www.tjk.org/TR/Kurumsal/Info/Page/GunlukYarisProgrami";
-const TJK_PROGRAM_PATH = "/TR/Kurumsal/Info/Sehir/GunlukYarisProgrami";
+const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami";
+const TJK_VENUE_PATH = "/TR/YarisSever/Info/Sehir/GunlukYarisProgrami";
+
+type Venue = { name: string; id: string; url: string };
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
     status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...corsHeaders,
-    },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...corsHeaders },
   });
-}
-
-function normalizeCity(value: string): string {
-  return value.trim().toLocaleLowerCase("tr-TR").replace(/\s+/g, " ");
 }
 
 function dateToTjk(value: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const [year, month, day] = value.split("-");
   const parsed = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
-  if (parsed.getUTCFullYear() !== Number(year) ||
-      parsed.getUTCMonth() + 1 !== Number(month) ||
-      parsed.getUTCDate() !== Number(day)) return null;
+  if (parsed.getUTCFullYear() !== Number(year) || parsed.getUTCMonth() + 1 !== Number(month) || parsed.getUTCDate() !== Number(day)) return null;
   return day + "/" + month + "/" + year;
 }
 
-async function resolveTjkProgram(city: string, date: string): Promise<string> {
-  const home = await fetch(TJK_HOME, {
-    headers: { "Accept": "text/html", "User-Agent": "AltiliGanyanBul/1.0 (public race program link resolver)" },
-    cf: { cacheTtl: 300, cacheEverything: true },
+async function getTjkVenues(date: string): Promise<Venue[]> {
+  const pageUrl = new URL(TJK_DAILY_DATA);
+  pageUrl.searchParams.set("QueryParameter_Tarih", date);
+  const response = await fetch(pageUrl.toString(), {
+    headers: { Accept: "text/html", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
+    cf: { cacheTtl: 120, cacheEverything: true },
   });
-  if (!home.ok) throw new Error("TJK ana sayfasına ulaşılamadı (" + home.status + ").");
-  const html = await home.text();
-  const links = [...html.matchAll(/href=["']([^"']*\/TR\/map\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["']/gi)];
-  let cityId: string | null = null;
-  let officialCityName: string | null = null;
-
-  for (const match of links) {
+  if (!response.ok) throw new Error("TJK günlük program verisi alınamadı (" + response.status + ").");
+  const html = await response.text();
+  const found = new Map<string, Venue>();
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/YarisSever\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
+    const label = match[2].replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
     try {
-      const candidate = new URL(href, TJK_HOME);
-      const name = candidate.searchParams.get("SehirAdi") ?? "";
-      const id = candidate.searchParams.get("SehirId");
-      if (id && normalizeCity(name) === normalizeCity(city)) {
-        cityId = id;
-        officialCityName = name;
-        break;
-      }
-    } catch {
-      // Ignore malformed links from the public page.
-    }
+      const target = new URL(href, "https://www.tjk.org");
+      const name = target.searchParams.get("SehirAdi")?.trim();
+      const id = target.searchParams.get("SehirId");
+      if (!name || !id) continue;
+      target.searchParams.set("Era", "today");
+      target.searchParams.set("QueryParameter_Tarih", date);
+      found.set(id, { name, id, url: target.toString() });
+    } catch { /* Ignore malformed TJK links. */ }
   }
-
-  if (!cityId || !officialCityName) {
-    throw new Error("Seçilen şehir için TJK'nın günlük program bağlantısı bulunamadı. O şehirde o tarihte yarış olmayabilir.");
+  if (found.size === 0) {
+    throw new Error("TJK günlük sayfasında bu tarih için yarış merkezi bağlantısı bulunamadı.");
   }
-
-  const query = new URLSearchParams({
-    Era: "today",
-    QueryParameter_Tarih: date,
-    SehirAdi: officialCityName,
-    SehirId: cityId,
-  });
-  return "https://www.tjk.org" + TJK_PROGRAM_PATH + "?" + query.toString();
+  return [...found.values()];
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
 
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: 204, headers: corsHeaders });
-    }
+    if (path === "/health") return request.method === "GET"
+      ? json({ ok: true, service: "altili-ganyan-bul", status: "healthy", timestamp: new Date().toISOString() })
+      : json({ ok: false, error: "Method not allowed" }, 405);
 
     if (path === "/api/status") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
-      const configured = env.DATA_PROVIDER_CONFIGURED === "true";
       return json({
-        ok: true,
-        service: "altili-ganyan-bul",
-        providerConfigured: configured,
-        publicSourceAvailable: true,
-        predictionsEnabled: false,
-        source: "TJK public daily race program",
-        message: configured
-          ? "Provider flag is enabled, but adapter validation is still required."
-          : "TJK public program links are available. Structured race-data ingestion and verified performance data are not connected; predictions remain disabled.",
+        ok: true, service: "altili-ganyan-bul",
+        providerConfigured: env.DATA_PROVIDER_CONFIGURED === "true",
+        publicSourceAvailable: true, predictionsEnabled: false,
+        source: "TJK official daily race programme",
+        message: "Yarış merkezleri TJK günlük programından alınır. Yapılandırılmış at verisi ve doğrulanmış tahmin henüz etkin değil.",
         timestamp: new Date().toISOString(),
       });
     }
 
     if (path === "/api/races") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
-      const city = url.searchParams.get("city") ?? "İstanbul";
       const isoDate = url.searchParams.get("date") ?? new Date().toISOString().slice(0, 10);
       const tjkDate = dateToTjk(isoDate);
-      if (!city.trim()) return json({ ok: false, error: "city is required" }, 400);
       if (!tjkDate) return json({ ok: false, error: "date must be a valid YYYY-MM-DD date" }, 400);
       try {
-        const officialUrl = await resolveTjkProgram(city, tjkDate);
+        const venues = await getTjkVenues(tjkDate);
+        const requestedId = url.searchParams.get("venueId");
+        const selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
+        if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
         return json({
-          ok: true,
-          source: "TJK",
-          sourceType: "official_public_program_link",
-          city,
-          date: isoDate,
-          officialUrl,
-          structuredDataAvailable: false,
-          predictionsEnabled: false,
-          message: "Resmi TJK program bağlantısı bulundu. At/koşu verileri henüz uygulama içinde yapılandırılmış biçimde alınmıyor.",
+          ok: true, source: "TJK", sourceType: "official_daily_program",
+          date: isoDate, venues: selected, venueCount: selected.length,
+          officialUrl: requestedId ? selected[0].url : null,
+          structuredDataAvailable: false, predictionsEnabled: false,
+          message: "TJK'nın bu tarihte yayımladığı yarış merkezleri listelendi. At/koşu verilerinin yapılandırılması sonraki adımdır.",
         });
       } catch (error) {
-        return json({
-          ok: false,
-          source: "TJK",
-          city,
-          date: isoDate,
-          structuredDataAvailable: false,
-          predictionsEnabled: false,
-          error: "TJK_PUBLIC_PROGRAM_UNAVAILABLE",
-          message: error instanceof Error ? error.message : "TJK program bağlantısı çözümlenemedi.",
-        }, 503);
+        return json({ ok: false, source: "TJK", date: isoDate, error: "TJK_PUBLIC_PROGRAM_UNAVAILABLE", message: error instanceof Error ? error.message : "TJK programı okunamadı." }, 503);
       }
-    }
-
-    if (path === "/health") {
-      if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
-      return json({ ok: true, service: "altili-ganyan-bul", status: "healthy", timestamp: new Date().toISOString() });
     }
 
     if (path === "/coupon") {
-      if (request.method !== "GET" && request.method !== "POST") {
-        return json({ ok: false, error: "Method not allowed" }, 405);
-      }
-      let city = url.searchParams.get("city") ?? "İstanbul";
-      let date = url.searchParams.get("date") ?? new Date().toISOString().slice(0, 10);
-      let budgetValue: string | null = url.searchParams.get("budget");
-      if (request.method === "POST") {
-        try {
-          const body = await request.json() as { city?: unknown; date?: unknown; budget?: unknown };
-          if (typeof body.city === "string") city = body.city;
-          if (typeof body.date === "string") date = body.date;
-          if (typeof body.budget === "number" || typeof body.budget === "string") budgetValue = String(body.budget);
-        } catch {
-          return json({ ok: false, error: "Invalid JSON body" }, 400);
-        }
-      }
-      const budget = budgetValue === null ? 100 : Number(budgetValue);
-      if (!city.trim()) return json({ ok: false, error: "city is required" }, 400);
-      if (!dateToTjk(date)) return json({ ok: false, error: "date must be a valid YYYY-MM-DD date" }, 400);
-      if (!Number.isFinite(budget) || budget <= 0) return json({ ok: false, error: "budget must be a positive number" }, 400);
+      if (request.method !== "GET" && request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       return json({
-        ok: false,
-        service: "altili-ganyan-bul",
-        endpoint: "/coupon",
-        request: { city, date, budget },
-        generated: false,
+        ok: false, service: "altili-ganyan-bul", generated: false,
         error: "STRUCTURED_RACE_DATA_NOT_CONFIGURED",
-        message: "TJK resmi program bağlantısı kullanılabilir; ancak at performans verileri uygulama içinde doğrulanıp yapılandırılmadığı için kupon üretilmedi.",
+        message: "Gerçek TJK at/koşu verileri doğrulanıp analiz sistemi bağlanmadan kupon üretilmez.",
       }, 503);
     }
-
     return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/races", "/coupon"] }, 404);
   },
 };
