@@ -14,6 +14,10 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Generate Android platform project
+        run: |
+          flutter create --platforms=android --project-name altili_ganyan_bul --org com.altili.ganyan /tmp/android-template
+          cp -R /tmp/android-template/android app/android
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
