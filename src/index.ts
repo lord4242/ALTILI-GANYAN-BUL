@@ -97,43 +97,79 @@ function cleanCell(value: string): string {
 }
 function parseRaceProgram(html: string): Race[] {
   const races: Race[] = [];
-  const sections = [...html.matchAll(/<(?:h[1-6]|div|section)[^>]*>([\s\S]*?)<\/(?:h[1-6]|div|section)>/gi)];
-  const headings = [...html.matchAll(/(?:<h[1-6][^>]*>|class=["'][^"']*(?:race-title|kosu-baslik)[^"']*["'][^>]*>)([\s\S]{0,300}?)(?:<\/h[1-6]>|<\/div>)/gi)];
-  const tablePattern = /<table\b[^>]*>([\s\S]*?)<\/table>/gi;
-  let raceNumber = 0;
-  for (const table of html.matchAll(tablePattern)) {
-    const rows = [...table[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
+  const decode = (value: string) => cleanCell(value)
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)));
+  const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)];
+  for (const tableMatch of tables) {
+    const tableStart = tableMatch.index ?? 0;
+    const before = html.slice(Math.max(0, tableStart - 1800), tableStart);
+    const raceHeading = [...before.matchAll(/(?:<h[1-6]\b[^>]*>|<strong\b[^>]*>|<div\b[^>]*>)([\s\S]{0,220}?)(?:<\/h[1-6]>|<\/strong>|<\/div>)/gi)]
+      .map(m => decode(m[1])).reverse()
+      .find(t => /\b\d{1,2}\s*\.?\s*koşu\b/i.test(t));
+    const numberMatch = raceHeading?.match(/(\d{1,2})\s*\.?\s*koşu/i);
+    const raceNumber = numberMatch ? Number(numberMatch[1]) : races.length + 1;
+    const rows = [...tableMatch[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+      .map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => decode(m[1])));
     if (rows.length < 2) continue;
-    const cells = rows.map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => cleanCell(m[1])));
-    if (cells.length < 2) continue;
-    const header = cells[0].join(" ").toLocaleLowerCase("tr");
-    if (!/(at|agf|jokey|kilo|handikap|no)/i.test(header)) continue;
-    raceNumber++;
+    const headerIndex = rows.findIndex(row => {
+      const h = row.join(" ").toLocaleLowerCase("tr-TR");
+      return (/(at\s*ismi|at\s*adı|horse\s*name|\bat\b)/i.test(h) &&
+        /(no|numara|jokey|jockey|siklet|kilo|weight)/i.test(h));
+    });
+    if (headerIndex < 0) continue;
+    const headers = rows[headerIndex].map(h => h.toLocaleLowerCase("tr-TR"));
+    const findCol = (...patterns: RegExp[]) => headers.findIndex(h => patterns.some(p => p.test(h)));
+    const noCol = findCol(/^n$/, /^no\b/, /numara/);
+    const nameCol = findCol(/at\s*ismi/, /at\s*ad[ıi]/, /horse\s*name/, /^at$/);
+    const jockeyCol = findCol(/jokey/, /jockey/);
+    const weightCol = findCol(/siklet/, /kilo/, /weight/);
+    const drawCol = findCol(/^st$/, /start/, /kulvar/);
+    const formCol = findCol(/son\s*6/, /son\s*20/, /form/, /last\s*6/);
+    const hpCol = findCol(/^hp$/, /handikap/, /\bhnd\b/);
+    const oddsCol = findCol(/^gny$/, /ganyan/, /oran/, /\bwin\b/);
+    const agfCol = findCol(/^agf$/, /agf/, /\bpsf\b/);
     const runners: Runner[] = [];
-    for (const row of cells.slice(1)) {
+    for (const row of rows.slice(headerIndex + 1)) {
       if (row.length < 3) continue;
-      const numberIndex = row.findIndex(v => /^\d{1,2}$/.test(v));
-      if (numberIndex < 0) continue;
-      const number = Number(row[numberIndex]);
-      const name = row.find((v,i) => i > numberIndex && /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(v) && !/^(KG|DB|SK|AGF)$/i.test(v));
-      if (!name) continue;
-      const numeric = (v: string | undefined): number | null => {
-        if (!v) return null;
-        const n = Number(v.replace("%","").replace(",",".").replace(/[^0-9.]/g,""));
-        return Number.isFinite(n) ? n : null;
+      const numberCell = noCol >= 0 ? row[noCol] : "";
+      const nameCell = nameCol >= 0 ? row[nameCol] : "";
+      const numberFromName = nameCell.match(/^\s*(\d{1,2})\s*[.)-]\s*/);
+      const numberFromNo = numberCell.match(/^\s*(\d{1,2})\b/);
+      const number = Number(numberFromNo?.[1] ?? numberFromName?.[1] ?? "");
+      if (!Number.isInteger(number) || number < 1 || number > 99) continue;
+      const name = nameCell.replace(/^\s*\d{1,2}\s*[.)-]\s*/, "")
+        .replace(/\s*\([^)]*\)\s*$/, "").trim();
+      if (!name || !/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(name)) continue;
+      const numeric = (value: string | undefined): number | null => {
+        if (!value) return null;
+        const cleaned = value.replace("%", "").replace(/\([^)]*\)/g, "").replace(",", ".").replace(/[^0-9.]/g, "");
+        const n = Number(cleaned);
+        return cleaned && Number.isFinite(n) ? n : null;
       };
+      const get = (col: number) => col >= 0 ? row[col] ?? "" : "";
       runners.push({
-        number, name, jockey: row.find(v => /[A-ZÇĞİÖŞÜ]{1,}\./.test(v)) ?? null,
-        weight: row.find(v => /^\d{2}(?:[,.]\d)?$/.test(v)) ?? null,
-        draw: null, recentForm: row.find(v => /[0-9-]{4,}/.test(v)) ?? null,
-        handicap: numeric(row.find(v => /^\d{1,3}$/.test(v) && Number(v) > 20)),
-        agf: numeric(row.find(v => /%/.test(v))),
-        odds: numeric(row[row.length - 1]), raw: row,
+        number, name,
+        jockey: get(jockeyCol) || null,
+        weight: get(weightCol) || null,
+        draw: get(drawCol) || null,
+        recentForm: get(formCol) || null,
+        handicap: numeric(get(hpCol)),
+        agf: numeric(get(agfCol)),
+        odds: numeric(get(oddsCol)),
+        raw: row,
       });
     }
-    if (runners.length) races.push({ number: raceNumber, title: headings[raceNumber-1]?.[1] ? cleanCell(headings[raceNumber-1][1]) : `Koşu ${raceNumber}`, time: null, distance: null, surface: null, runners });
+    if (runners.length) {
+      const duplicate = races.some(r => r.number === raceNumber);
+      races.push({
+        number: duplicate ? races.length + 1 : raceNumber,
+        title: raceHeading || "Koşu " + raceNumber,
+        time: null, distance: null, surface: null, runners,
+      });
+    }
   }
-  return races;
+  return races.sort((a, b) => a.number - b.number);
 }
 function scoreRunner(runner: Runner): number {
   let score = 0;
