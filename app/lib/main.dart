@@ -67,8 +67,9 @@ class _CouponPageState extends State<CouponPage> {
   static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
 
   bool providerConfigured = false;
+  bool serverReachable = false;
   bool checkingProvider = true;
-  String providerMessage = 'Veri bağlantısı kontrol ediliyor';
+  String providerMessage = 'Sunucu kontrol ediliyor';
 
   final TextEditingController budgetController = TextEditingController(text: '100');
 
@@ -183,18 +184,22 @@ class _CouponPageState extends State<CouponPage> {
           jsonDecode(response.body) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
-        providerConfigured = response.statusCode == 200 &&
+        serverReachable = response.statusCode == 200 && data['ok'] == true;
+        providerConfigured = serverReachable &&
             data['providerConfigured'] == true &&
             data['predictionsEnabled'] == true;
         checkingProvider = false;
         providerMessage = providerConfigured
-            ? 'Veri sağlayıcı hazır'
-            : 'Canlı veri bağlı değil';
+            ? 'Canlı yarış verisi hazır'
+            : (serverReachable
+                ? 'Sunucu bağlı • TJK yarış verisi henüz bağlı değil'
+                : 'Sunucu yanıt vermedi');
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         providerConfigured = false;
+        serverReachable = false;
         checkingProvider = false;
         providerMessage = 'Sunucuya ulaşılamıyor';
       });
