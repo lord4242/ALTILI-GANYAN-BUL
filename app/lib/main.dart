@@ -199,7 +199,7 @@ class _CouponPageState extends State<CouponPage> {
       backgroundColor: navy,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 14),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -321,13 +321,13 @@ class _CouponPageState extends State<CouponPage> {
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: Container(
-              width: 34,
-              height: 34,
+              width: 32,
+              height: 32,
               color: panelLight,
               child: _assetOrIcon(
                 path: kTjkBadgeAsset,
                 fallbackIcon: Icons.flag_circle,
-                size: 34,
+                size: 32,
                 fit: BoxFit.cover,
               ),
             ),
@@ -366,10 +366,10 @@ class _CouponPageState extends State<CouponPage> {
           ),
           const SizedBox(width: 4),
           Expanded(
-            flex: 3,
+            flex: 4,
             child: Container(
               height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 5),
               decoration: BoxDecoration(
                 color: panelLight,
                 borderRadius: BorderRadius.circular(9),
@@ -390,11 +390,15 @@ class _CouponPageState extends State<CouponPage> {
                               const Icon(Icons.location_on_outlined, size: 12, color: Colors.white70),
                               const SizedBox(width: 2),
                               Expanded(
-                                child: Text(
-                                  c,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    c,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                                  ),
                                 ),
                               ),
                             ],
@@ -417,7 +421,7 @@ class _CouponPageState extends State<CouponPage> {
               borderRadius: BorderRadius.circular(9),
               child: Container(
                 height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 5),
                 decoration: BoxDecoration(
                   color: panelLight,
                   borderRadius: BorderRadius.circular(9),
@@ -565,7 +569,7 @@ class _CouponPageState extends State<CouponPage> {
 
   Widget _couponCard() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(9, 10, 9, 10),
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
       decoration: BoxDecoration(
         color: panel,
         borderRadius: BorderRadius.circular(16),
@@ -653,7 +657,7 @@ class _CouponPageState extends State<CouponPage> {
       borderRadius: BorderRadius.circular(9),
       child: Container(
         margin: const EdgeInsets.only(bottom: 5),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 7),
         decoration: BoxDecoration(
           color: index.isEven ? panelDark : panelLight,
           borderRadius: BorderRadius.circular(9),
@@ -661,14 +665,19 @@ class _CouponPageState extends State<CouponPage> {
         child: Row(
           children: <Widget>[
             SizedBox(
-              width: 52,
-              child: Text(
-                preset.label,
-                maxLines: 1,
-                softWrap: false,
-                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+              width: 56,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  preset.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+                ),
               ),
             ),
+            const SizedBox(width: 4),
             Expanded(
               flex: 5,
               child: SingleChildScrollView(
@@ -701,7 +710,7 @@ class _CouponPageState extends State<CouponPage> {
             ),
             const SizedBox(width: 4),
             Container(
-              width: 68,
+              width: 66,
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
               alignment: Alignment.center,
               decoration: BoxDecoration(
@@ -719,9 +728,9 @@ class _CouponPageState extends State<CouponPage> {
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 5),
             SizedBox(
-              width: 96,
+              width: 90,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
@@ -749,12 +758,12 @@ class _CouponPageState extends State<CouponPage> {
       ),
       child: const Row(
         children: <Widget>[
-          Icon(Icons.info_outline, color: Colors.white70, size: 22),
+          Icon(Icons.info_outline, color: Colors.white70, size: 20),
           SizedBox(width: 8),
           Expanded(
             child: Text(
               'Kupon, TJK oranları ve at performans verileri yapay zekâ ile analiz edilerek bütçenize göre oluşturulmuştur. Kazanç garantisi vermez.',
-              style: TextStyle(fontSize: 11, color: Colors.white70, height: 1.3),
+              style: TextStyle(fontSize: 10.5, color: Colors.white70, height: 1.3),
             ),
           ),
         ],
