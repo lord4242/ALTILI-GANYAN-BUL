@@ -129,7 +129,7 @@ class _CouponPageState extends State<CouponPage> {
     setState(() {
       if (selections[leg].contains(horse)) {
         selections[leg].remove(horse);
-        status = '${leg + 1}. ayaktan$horse numaralı at çıkarıldı.';
+        status = '${leg + 1}. ayaktan $horse numaralı at çıkarıldı.';
       } else {
         selections[leg].add(horse);
         if (budget > 0 && combinations > budget) {
@@ -195,7 +195,7 @@ class _CouponPageState extends State<CouponPage> {
   String dateLabel(DateTime d) {
     final DateTime now = DateTime.now();
     final bool isToday = d.year == now.year && d.month == now.month && d.day == now.day;
-    final String base = '${d.day}${monthsTr[d.month - 1]}';
+    final String base = '${d.day} ${monthsTr[d.month - 1]}';
     return isToday ? '$base (Bugün)' : base;
   }
 
@@ -499,3 +499,333 @@ class _CouponPageState extends State<CouponPage> {
                           contentPadding: EdgeInsets.zero,
                         ),
                       ),
+                    ),
+                    IconButton(
+                      onPressed: () {
+                        final double v = budget + 10;
+                        budgetController.text = v.toStringAsFixed(0);
+                        setState(() {});
+                      },
+                      icon: const Icon(Icons.add, color: Colors.white, size: 20),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 6,
+              child: SizedBox(
+                height: 56,
+                child: ElevatedButton(
+                  onPressed: generateCoupon,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: gold,
+                    foregroundColor: Colors.black,
+                    elevation: 6,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      Icon(Icons.auto_awesome, color: Colors.black, size: 21),
+                      SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          'Yapay Zekâ ile\nAltılı Kupon Oluştur',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 13.5,
+                            color: Colors.black,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _couponCard() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(10, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFF425366), width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const Padding(
+            padding: EdgeInsets.fromLTRB(6, 0, 6, 12),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.flag, color: goldBright, size: 22),
+                SizedBox(width: 8),
+                Text(
+                  'Önerilen Altılı Kupon',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 18,
+                    color: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...List<Widget>.generate(6, (int i) => _legRow(i)),
+          const Divider(color: Color(0xFF334254), height: 22, thickness: 1),
+          Row(
+            children: <Widget>[
+              const Icon(Icons.layers, color: gold, size: 22),
+              const SizedBox(width: 8),
+              Text(
+                'Kombinasyon: $combinations',
+                style: const TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const Spacer(),
+              Container(width: 1, height: 28, color: const Color(0xFF3A4B5E)),
+              const SizedBox(width: 10),
+              const Icon(Icons.monetization_on, color: gold, size: 22),
+              const SizedBox(width: 6),
+              const Text(
+                'Kupon Tutarı:',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '${total.toStringAsFixed(0)} TL',
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.w900,
+                  color: hasAllLegs && withinBudget ? green : Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _legRow(int index) {
+    final LegPreset preset = legPresets[index];
+    final List<int> selected = selections[index].toList()..sort();
+    final Color badgeColor = preset.isFavorite ? green : orange;
+
+    return InkWell(
+      onTap: () => chooseHorses(index),
+      borderRadius: BorderRadius.circular(10),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: index.isEven ? panelDark : panelLight,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: const Color(0xFF283646), width: 0.8),
+        ),
+        child: Row(
+          children: <Widget>[
+            SizedBox(
+              width: 66,
+              child: Text(
+                preset.label,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+            Expanded(
+              child: selected.isEmpty
+                  ? const Text(
+                      '—',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: Colors.white54,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    )
+                  : Wrap(
+                      spacing: 5,
+                      runSpacing: 4,
+                      children: selected
+                          .map(
+                            (int horse) => Container(
+                              width: 24,
+                              height: 24,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                              child: Text(
+                                '$horse',
+                                style: const TextStyle(
+                                  color: Colors.black,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.10),
+                border: Border.all(color: badgeColor, width: 1),
+                borderRadius: BorderRadius.circular(7),
+              ),
+              child: Text(
+                preset.isFavorite ? 'Favori' : '☆ Sürpriz',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  color: badgeColor,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              width: 86,
+              child: Text(
+                preset.oddsText,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _notice() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: const Color(0xFF3E4E60), width: 1.1),
+      ),
+      child: const Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          Icon(Icons.info_outline, color: Colors.white70, size: 22),
+          SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Kupon, TJK oranları ve at performans verileri yapay zekâ ile analiz edilerek bütçenize göre oluşturulmuştur. Kazanç garantisi vermez.',
+              style: TextStyle(
+                fontSize: 11.5,
+                color: Colors.white70,
+                height: 1.35,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> chooseHorses(int leg) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: panel,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext sheetContext) => StatefulBuilder(
+        builder: (BuildContext context, StateSetter refreshSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  '${leg + 1}. Ayak - At Seçimi',
+                  style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'At numaralarını seçmek veya çıkarmak için dokun.',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List<Widget>.generate(20, (int i) {
+                    final int horse = i + 1;
+                    final bool selected = selections[leg].contains(horse);
+                    return FilterChip(
+                      label: Text(
+                        '$horse',
+                        style: TextStyle(
+                          color: selected ? Colors.black : Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: gold,
+                      backgroundColor: panelLight,
+                      showCheckmark: false,
+                      onSelected: (_) {
+                        toggleHorse(leg, horse);
+                        refreshSheet(() {});
+                      },
+                    );
+                  }),
+                ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: gold,
+                      foregroundColor: Colors.black,
+                    ),
+                    onPressed: () => Navigator.pop(sheetContext),
+                    child: const Text(
+                      'Seçimi Tamamla',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
