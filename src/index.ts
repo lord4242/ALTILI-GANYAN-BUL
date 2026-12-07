@@ -210,12 +210,47 @@ export default {
     }
 
     if (path === "/coupon") {
-      if (request.method !== "GET" && request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
-      return json({
-        ok: false, service: "altili-ganyan-bul", generated: false,
-        error: "STRUCTURED_RACE_DATA_NOT_CONFIGURED",
-        message: "Gerçek TJK at/koşu verileri doğrulanıp analiz sistemi bağlanmadan kupon üretilmez.",
-      }, 503);
+      if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
+      try {
+        const body = await request.json() as { date?: string; venueId?: string; budget?: number };
+        const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
+        const tjkDate = dateToTjk(isoDate);
+        if (!tjkDate || !body.venueId || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
+          return json({ ok: false, error: "INVALID_INPUT", message: "date, venueId ve pozitif bütçe gerekli." }, 400);
+        const venues = await getTjkVenues(tjkDate);
+        const venue = venues.find(v => v.id === body.venueId);
+        if (!venue) return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM" }, 404);
+        const response = await fetch(venue.url, {
+          headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
+          signal: AbortSignal.timeout(18000),
+        });
+        if (!response.ok) return json({ ok: false, error: "TJK_PROGRAM_FETCH_FAILED", message: "TJK program sayfası okunamadı." }, 503);
+        const races = parseRaceProgram(await response.text());
+        if (races.length < 6 || races.some(r => r.runners.length === 0))
+          return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
+        const legs = races.slice(0, 6).map(race => ({
+          raceNumber: race.number,
+          horses: [...race.runners].sort((a,b) => scoreRunner(b)-scoreRunner(a)).slice(0, 3)
+            .map(h => ({ number: h.number, name: h.name, score: scoreRunner(h), agf: h.agf, odds: h.odds, recentForm: h.recentForm })),
+        }));
+        let trimmed = legs.map(l => l.horses);
+        while (trimmed.reduce((n, h) => n * h.length, 1) > (body.budget ?? 0) && trimmed.some(h => h.length > 1)) {
+          const largest = trimmed.map(h => h.length).reduce((a,b)=>Math.max(a,b),0);
+          const index = trimmed.findIndex(h => h.length === largest);
+          trimmed[index] = trimmed[index].slice(0, -1);
+        }
+        const finalLegs = legs.map((l,i)=>({...l, horses:trimmed[i]}));
+        return json({
+          ok: true, generated: true, method: "transparent_form_agf_handicap_odds_score",
+          disclaimer: "Bu istatistiksel sıralamadır; kazanma garantisi değildir. Yalnızca ayrıştırılan TJK sayfa verisi kullanıldı.",
+          source: "TJK", sourceCount: 1, sources: [{id:"tjk",status:"read",role:"official_program"}],
+          date: isoDate, venue: venue.name, legs: finalLegs,
+          combinations: trimmed.reduce((n,h)=>n*h.length,1), unitCost: 1,
+          budget: body.budget,
+        });
+      } catch (error) {
+        return json({ ok: false, error: "COUPON_PIPELINE_FAILED", message: error instanceof Error ? error.message : "Kupon analizi başarısız." }, 503);
+      }
     }
     return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/races", "/coupon"] }, 404);
   },
