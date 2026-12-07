@@ -215,7 +215,8 @@ export default {
         aiConfigured: Boolean(env.GEMINI_API_KEY),
         publicSourceAvailable: true, predictionsEnabled: Boolean(env.GEMINI_API_KEY),
         source: "TJK official daily race programme",
-        aiProvider: "Google Gemini", aiModel: env.GEMINI_MODEL || "gemini-2.5-flash",\n        message: env.GEMINI_API_KEY ? "Gemini anahtarı tanımlı; TJK program verisi üzerinden analiz hazır." : "Gemini için GEMINI_API_KEY tanımlanmalı.",
+        aiProvider: "Google Gemini", aiModel: env.GEMINI_MODEL || "gemini-2.5-flash",
+        message: env.GEMINI_API_KEY ? "Gemini anahtarı tanımlı; TJK program verisi üzerinden analiz hazır." : "Gemini için GEMINI_API_KEY tanımlanmalı.",
         timestamp: new Date().toISOString(),
       });
     }
