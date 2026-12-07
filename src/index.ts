@@ -118,7 +118,7 @@ function parseRaceProgram(html: string): Race[] {
     const headerIndex = rows.findIndex(row => {
       const h = row.join(" ").toLocaleLowerCase("tr-TR");
       return (/(at\s*ismi|at\s*adı|horse\s*name|\bat\b)/i.test(h) &&
-        /(no|numara|jokey|jockey|siklet|kilo|weight)/i.test(h));
+        /(\bno\b|\bn\b|numara|jokey|jockey|siklet|kilo|weight)/i.test(h));
     });
     if (headerIndex < 0) continue;
     const headers = rows[headerIndex].map(h => h.toLocaleLowerCase("tr-TR"));
@@ -294,7 +294,7 @@ export default {
           date: isoDate, venues: selected, venueCount: selected.length,
           officialUrl: requestedId ? selected[0].url : null,
           races, raceCount: races.length, runnerCount: races.reduce((n, race) => n + race.runners.length, 0),
-          structuredDataAvailable: races.length > 0, predictionsEnabled: false,
+          structuredDataAvailable: races.length > 0, predictionsEnabled: Boolean(env.GEMINI_API_KEY) && races.length > 0,
           programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
           message: races.length ? "Yarış programı sayfası tarandı; ayrıştırılabilen koşular döndürüldü." : "Yarış merkezi bulundu ancak TJK sayfasından yapılandırılmış koşu/at tablosu okunamadı.",
         });
