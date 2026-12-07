@@ -6,6 +6,8 @@ Flutter Android starter and Cloudflare Worker API.
 - Flutter coupon budget and combination calculator.
 - Cloudflare Worker status endpoint and D1 schema.
 - GitHub Actions Android release build workflow.
+- Ordered race research/reference links are stored in `config/race_sources.json` (TJK first; e-Bayi excluded).
+- The source registry currently contains outbound links only; it does not activate scraping or live odds ingestion.
 - Live TJK race data is intentionally disabled until an authorized, stable provider is connected. No sample odds or invented predictions are shown.
 
 ## Android build
