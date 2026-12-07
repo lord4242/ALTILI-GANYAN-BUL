@@ -23,14 +23,15 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
           permission = '    <uses-permission android:name="android.permission.INTERNET" />'
           if "android.permission.INTERNET" not in content:
-              content, count = re.subn(r'(<manifest\\b[^>]*>)', r'\\1\\n'+permission, content, count=1)
-              if count != 1:
+              opening = content.find("<manifest")
+              closing = content.find(">", opening)
+              if opening < 0 or closing < 0:
                   raise SystemExit("Android manifest opening tag not found")
+              content = content[:closing + 1] + "\\n" + permission + content[closing + 1:]
               manifest.write_text(content)
           print("INTERNET permission present in release manifest")
           PY
