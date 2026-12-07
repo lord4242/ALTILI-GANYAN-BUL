@@ -6,8 +6,8 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-const TJK_HOME = "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami";
-const TJK_PROGRAM_PATH = "/TR/map/Info/Sehir/GunlukYarisProgrami";
+const TJK_HOME = "https://www.tjk.org/TR/Kurumsal/Info/Page/GunlukYarisProgrami";
+const TJK_PROGRAM_PATH = "/TR/Kurumsal/Info/Sehir/GunlukYarisProgrami";
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
