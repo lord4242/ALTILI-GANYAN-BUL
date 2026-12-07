@@ -41,7 +41,7 @@ async function resolveTjkProgram(city: string, date: string): Promise<string> {
   });
   if (!home.ok) throw new Error("TJK ana sayfasına ulaşılamadı (" + home.status + ").");
   const html = await home.text();
-  const links = [...html.matchAll(/href=["']([^"']*\/TR\/YarisSever\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["']/gi)];
+  const links = [...html.matchAll(/href=["']([^"']*\/TR\/map\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["']/gi)];
   let cityId: string | null = null;
   let officialCityName: string | null = null;
 
