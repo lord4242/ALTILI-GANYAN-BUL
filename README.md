@@ -3,7 +3,7 @@
 Flutter Android starter and Cloudflare Worker API.
 
 ## Current state
-- Flutter coupon budget and combination calculator.
+- Flutter home screen styled after the approved Altılı Ganyan Sürpriz Avcısı reference, with city/date selectors, TL budget, six interactive legs, combination/cost calculation, and expandable ordered source links.
 - Cloudflare Worker status endpoint and D1 schema.
 - GitHub Actions Android release build workflow.
 - Ordered race research/reference links are stored in `config/race_sources.json` (TJK first; e-Bayi excluded).
