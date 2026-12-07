@@ -39,7 +39,7 @@ class _CouponPageState extends State<CouponPage> {
   final cities = const ['İstanbul','Ankara','İzmir','Adana','Bursa','Şanlıurfa','Antalya','Kocaeli','Diyarbakır','Elazığ'];
   String city = 'İstanbul';
   DateTime raceDate = DateTime.now();
-  String status = 'Canlı yarış verisi henüz bağlanmadı. At numaralarını kendin seçebilirsin.';
+  String status = 'Canlı yarış verisi henüz bağlanmadı. Gerçek at ve oran verisi bağlanınca öneriler gösterilecek.';
   bool showSources = false;
 
   bool get hasAllLegs => selections.every((leg) => leg.isNotEmpty);
@@ -128,8 +128,8 @@ class _CouponPageState extends State<CouponPage> {
       const Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.flag_circle, color: gold, size: 30), SizedBox(width: 7),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Yarış Programı', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text('Canlı veri bekleniyor', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+          Text('TJK Yarış Programı', style: TextStyle(fontWeight: FontWeight.bold)),
+          Text('● Canlı veri bekleniyor', style: TextStyle(fontSize: 10, color: Colors.orangeAccent)),
         ]),
       ]),
       DropdownButton<String>(value: city, underline: const SizedBox(), items: cities.map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 13)))).toList(), onChanged: (v) { if (v != null) setState(() => city = v); }),
@@ -140,13 +140,11 @@ class _CouponPageState extends State<CouponPage> {
   Widget _budgetAndGenerate() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
     const Padding(padding: EdgeInsets.only(left: 8, bottom: 7), child: Text('Kupon Tutarı (TL)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
     Row(children: [
-      Expanded(flex: 5, child: TextField(
-        controller: budgetController, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(filled: true, fillColor: panel, prefixIcon: const Icon(Icons.currency_lira, color: gold),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: gold)),
-          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(13), borderSide: const BorderSide(color: gold, width: 1.5)),
-          contentPadding: const EdgeInsets.symmetric(vertical: 13)),
-      )),
+      Expanded(flex: 5, child: Container(height: 54, decoration: BoxDecoration(color: panel, border: Border.all(color: gold, width: 1.5), borderRadius: BorderRadius.circular(13)), child: Row(children: [
+        IconButton(onPressed: () { final v = (budget - 10).clamp(10, 1000000); budgetController.text = v.toStringAsFixed(0); setState(() {}); }, icon: const Icon(Icons.remove, color: Colors.white)),
+        Expanded(child: TextField(controller: budgetController, textAlign: TextAlign.center, keyboardType: const TextInputType.numberWithOptions(decimal: true), onChanged: (_) => setState(() {}), decoration: const InputDecoration(border: InputBorder.none, isDense: true, contentPadding: EdgeInsets.zero))),
+        IconButton(onPressed: () { final v = budget + 10; budgetController.text = v.toStringAsFixed(0); setState(() {}); }, icon: const Icon(Icons.add, color: Colors.white)),
+      ]))),
       const SizedBox(width: 10),
       Expanded(flex: 6, child: SizedBox(height: 54, child: ElevatedButton.icon(
         onPressed: generateCoupon, icon: const Icon(Icons.auto_awesome, color: Colors.black),
@@ -177,7 +175,7 @@ class _CouponPageState extends State<CouponPage> {
         ]),
       ]),
       const SizedBox(height: 8),
-      const Text('At seçmek veya değiştirmek için ilgili ayağa dokun.', style: TextStyle(color: Colors.white60, fontSize: 10)),
+      const Text('At seçmek veya değiştirmek için ilgili ayağa dokun. Oran ve favori analizi canlı veri bağlantısıyla doldurulacak.', style: TextStyle(color: Colors.white60, fontSize: 10)),
     ]),
   );
 
@@ -234,8 +232,10 @@ class _CouponPageState extends State<CouponPage> {
               )).toList())),
           const SizedBox(width: 5),
           Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(border: Border.all(color: gold), borderRadius: BorderRadius.circular(7)),
-            child: Text(selected.isEmpty ? 'Seç' : 'Düzenle', style: const TextStyle(fontSize: 9, color: gold, fontWeight: FontWeight.bold))),
+            decoration: BoxDecoration(border: Border.all(color: index.isEven ? green : Colors.orange), borderRadius: BorderRadius.circular(7)),
+            child: Text(index.isEven ? 'Favori' : '☆ Sürpriz', style: TextStyle(fontSize: 9, color: index.isEven ? green : Colors.orange, fontWeight: FontWeight.bold))),
+          const SizedBox(width: 7),
+          const Text('Oran: —', style: TextStyle(fontSize: 10, color: Colors.white70)),
         ]),
       ),
     );
