@@ -6,7 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-const TJK_DAILY_DATA = "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami";
+const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami";
 
 type Venue = { name: string; id: string; url: string; programPdfUrl?: string };
 
@@ -64,7 +64,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
     "adana", "ankara", "antalya", "bursa", "diyarbakir",
     "elazig", "istanbul", "izmir", "kocaeli", "sanliurfa"
   ]);
-  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/map\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/YarisSever\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
     try {
