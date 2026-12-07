@@ -6,8 +6,7 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami";
-const TJK_VENUE_PATH = "/TR/YarisSever/Info/Sehir/GunlukYarisProgrami";
+const TJK_DAILY_DATA = "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami";
 
 type Venue = { name: string; id: string; url: string };
 
@@ -36,10 +35,9 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   if (!response.ok) throw new Error("TJK günlük program verisi alınamadı (" + response.status + ").");
   const html = await response.text();
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/YarisSever\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/map\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
-    const label = match[2].replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
     try {
       const target = new URL(href, "https://www.tjk.org");
       const name = target.searchParams.get("SehirAdi")?.trim();
