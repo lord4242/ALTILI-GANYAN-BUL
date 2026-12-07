@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
@@ -138,6 +139,41 @@ class _CouponPageState extends State<CouponPage> {
     _checkProvider();
   }
 
+  Future<void> _openOfficialProgram() async {
+    final String date =
+        '${raceDate.year.toString().padLeft(4, '0')}-'
+        '${raceDate.month.toString().padLeft(2, '0')}-'
+        '${raceDate.day.toString().padLeft(2, '0')}';
+    try {
+      final Uri apiUri = Uri.parse('$apiBaseUrl/api/races').replace(
+        queryParameters: <String, String>{'city': city, 'date': date},
+      );
+      final response = await http.get(apiUri).timeout(const Duration(seconds: 15));
+      final Map<String, dynamic> data =
+          jsonDecode(response.body) as Map<String, dynamic>;
+      final String? officialUrl = data['officialUrl'] as String?;
+      if (response.statusCode != 200 || officialUrl == null) {
+        throw Exception(data['message']?.toString() ?? 'TJK programı şu anda açılamıyor.');
+      }
+      final bool opened = await launchUrl(
+        Uri.parse(officialUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened) throw Exception('TJK bağlantısı açılamadı.');
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: panelLight,
+          content: Text(
+            'Resmi TJK programı açılamadı: $error',
+            style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+        ),
+      );
+    }
+  }
+
   Future<void> _checkProvider() async {
     try {
       final response = await http
@@ -250,7 +286,21 @@ class _CouponPageState extends State<CouponPage> {
               _header(),
               const SizedBox(height: 8),
               _raceSelector(),
-              const SizedBox(height: 10),
+              const SizedBox(height: 5),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: _openOfficialProgram,
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('Resmi TJK Programını Aç'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: goldBright,
+                    visualDensity: VisualDensity.compact,
+                    textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 5),
               _budgetRow(),
               const SizedBox(height: 10),
               _couponCard(),
