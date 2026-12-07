@@ -102,15 +102,15 @@ class _CouponPageState extends State<CouponPage> {
   Widget build(BuildContext context) => Scaffold(
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(12, 8, 12, 24), children: [
       _header(), const SizedBox(height: 8), _raceSelector(), const SizedBox(height: 10),
-      _budgetAndGenerate(), const SizedBox(height: 12), _couponCard(),
+      _budgetAndGenerate(), const SizedBox(height: 12), _couponCard(), const SizedBox(height: 10), _notice(),
     ])),
   );
 
   Widget _header() => Container(
-    height: 104, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+    height: 124, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), gradient: const LinearGradient(colors: [Color(0xFF182637), Color(0xFF050A10)]), border: Border.all(color: const Color(0xFF344455))),
     child: Row(children: [
-      const Text('♞', style: TextStyle(fontSize: 52, color: gold)), const SizedBox(width: 8),
+      const Icon(Icons.pets, size: 54, color: gold), const SizedBox(width: 8),
       const Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('ALTILI GANYAN', maxLines: 1, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, color: Colors.white, letterSpacing: -0.8)),
         Text('Sürpriz Avcısı!', style: TextStyle(fontSize: 20, fontStyle: FontStyle.italic, color: gold, fontWeight: FontWeight.w700)),
@@ -121,14 +121,14 @@ class _CouponPageState extends State<CouponPage> {
   );
 
   Widget _raceSelector() => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
     decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFF465565))),
     child: Row(children: [
       const Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(Icons.flag_circle, color: gold, size: 30), SizedBox(width: 7),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('TJK Yarış Programı', style: TextStyle(fontWeight: FontWeight.bold)),
-          Text('● Canlı veri bekleniyor', style: TextStyle(fontSize: 10, color: Colors.orangeAccent)),
+          Text('● Canlı veri bekleniyor', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
         ]),
       ]),
       const SizedBox(width: 5),
@@ -179,6 +179,23 @@ class _CouponPageState extends State<CouponPage> {
     ]),
   );
 
+  Widget _notice() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+    decoration: BoxDecoration(
+      color: panel,
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: const Color(0xFF536171), width: 1.2),
+    ),
+    child: const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(Icons.info_outline, color: Colors.white70, size: 22),
+      SizedBox(width: 9),
+      Expanded(child: Text(
+        'Kupon önerileri gerçek TJK yarış programı, oranlar ve at performans verileri bağlandığında oluşturulacaktır. Bu uygulama kazanç garantisi vermez.',
+        style: TextStyle(fontSize: 11, color: Colors.white70, height: 1.35),
+      )),
+    ]),
+  );
+
   Future<void> chooseHorses(int leg) async {
     await showModalBottomSheet<void>(
       context: context, isScrollControlled: true, backgroundColor: panel,
@@ -222,7 +239,7 @@ class _CouponPageState extends State<CouponPage> {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
         decoration: BoxDecoration(color: index.isEven ? const Color(0xFF0A121C) : const Color(0xFF172536), borderRadius: BorderRadius.circular(9)),
         child: Row(children: [
-          SizedBox(width: 65, child: Text('${index + 1}. Ayak', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))),
+          SizedBox(width: 76, child: Text('${index + 1}. Ayak', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
           Expanded(child: selected.isEmpty
             ? const Text('—', style: TextStyle(fontSize: 14, color: Colors.white54, fontWeight: FontWeight.bold))
             : Wrap(spacing: 3, children: selected.map((horse) => Container(
@@ -235,7 +252,7 @@ class _CouponPageState extends State<CouponPage> {
             decoration: BoxDecoration(border: Border.all(color: index.isEven ? green : Colors.orange), borderRadius: BorderRadius.circular(7)),
             child: Text(index.isEven ? 'Favori' : '☆ Sürpriz', style: TextStyle(fontSize: 9, color: index.isEven ? green : Colors.orange, fontWeight: FontWeight.bold))),
           const SizedBox(width: 7),
-          const Text('Oran: —', style: TextStyle(fontSize: 10, color: Colors.white70)),
+          const Text('Oran: —', style: TextStyle(fontSize: 11, color: Colors.white70)),
         ]),
       ),
     );
