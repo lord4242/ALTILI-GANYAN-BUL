@@ -92,8 +92,11 @@ class _CouponPageState extends State<CouponPage> {
   ];
 
   List<Map<String, dynamic>> venues = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> raceRows = <Map<String, dynamic>>[];
   String? selectedVenueId;
   bool loadingVenues = false;
+  bool loadingRaces = false;
+  String racesMessage = 'Koşu programı bekleniyor';
   String venuesMessage = 'TJK programı yükleniyor';
 
   final List<String> monthsTr = const <String>[
@@ -157,17 +160,60 @@ class _CouponPageState extends State<CouponPage> {
             ? selectedVenueId : venues.first['id'].toString());
         venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programı bulunamadı' : '${venues.length} TJK yarış merkezi';
         loadingVenues = false;
+        raceRows = <Map<String, dynamic>>[];
+        for (final leg in selections) { leg.clear(); }
       });
+      if (selectedVenueId != null) await _loadSelectedRaces();
     } catch (error) {
       if (!mounted) return;
       setState(() {
         venues = <Map<String, dynamic>>[];
         selectedVenueId = null;
+        raceRows = <Map<String, dynamic>>[];
+        racesMessage = 'Koşu verisi alınamadı';
+        for (final leg in selections) { leg.clear(); }
         venuesMessage = 'TJK programı alınamadı';
         loadingVenues = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(backgroundColor: panelLight, content: Text('TJK programı: $error')),
+      );
+    }
+  }
+
+  Future<void> _loadSelectedRaces() async {
+    final venueId = selectedVenueId;
+    if (venueId == null) return;
+    if (mounted) setState(() { loadingRaces = true; racesMessage = 'Koşular yükleniyor'; });
+    try {
+      final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
+        queryParameters: <String, String>{'date': _isoDate(raceDate), 'venueId': venueId},
+      )).timeout(const Duration(seconds: 25));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200 || data['ok'] != true) {
+        throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
+      }
+      final rows = (data['races'] as List<dynamic>? ?? <dynamic>[])
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (!mounted) return;
+      setState(() {
+        raceRows = rows;
+        for (final leg in selections) { leg.clear(); }
+        racesMessage = rows.isEmpty
+            ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
+            : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
+        loadingRaces = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        raceRows = <Map<String, dynamic>>[];
+        for (final leg in selections) { leg.clear(); }
+        racesMessage = 'Koşu verisi alınamadı';
+        loadingRaces = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(backgroundColor: panelLight, content: Text('TJK koşuları: $error')),
       );
     }
   }
@@ -259,7 +305,11 @@ class _CouponPageState extends State<CouponPage> {
       lastDate: now.add(const Duration(days: 365)),
     );
     if (picked != null) {
-      setState(() => raceDate = picked);
+      setState(() {
+        raceDate = picked;
+        raceRows = <Map<String, dynamic>>[];
+        for (final leg in selections) { leg.clear(); }
+      });
       _loadVenues();
     }
   }
@@ -267,8 +317,8 @@ class _CouponPageState extends State<CouponPage> {
   bool generatingCoupon = false;
 
   Future<void> generateCoupon() async {
-    if (budget <= 0 || selectedVenueId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bütçe ve yarış merkezi seçilmeli.')));
+    if (budget <= 0 || selectedVenueId == null || raceRows.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bütçe, yarış merkezi ve altı koşunun TJK verisi gerekli.')));
       return;
     }
     setState(() => generatingCoupon = true);
@@ -557,7 +607,14 @@ class _CouponPageState extends State<CouponPage> {
                       )
                       .toList(),
                   onChanged: (String? v) {
-                    if (v != null) setState(() => selectedVenueId = v);
+                    if (v != null) {
+                      setState(() {
+                        selectedVenueId = v;
+                        raceRows = <Map<String, dynamic>>[];
+                        for (final leg in selections) { leg.clear(); }
+                      });
+                      _loadSelectedRaces();
+                    }
                   },
                 ),
               ),
@@ -871,7 +928,7 @@ class _CouponPageState extends State<CouponPage> {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  'Veri yok',
+                  _legDataStatus(index),
                   maxLines: 1,
                   softWrap: false,
                   style: TextStyle(fontSize: 10.5, color: badgeColor, fontWeight: FontWeight.w800),
@@ -885,7 +942,7 @@ class _CouponPageState extends State<CouponPage> {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerRight,
                 child: Text(
-                  preset.oddsText,
+                  _legOddsText(index),
                   maxLines: 1,
                   softWrap: false,
                   style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.w600),
@@ -896,6 +953,23 @@ class _CouponPageState extends State<CouponPage> {
         ),
       ),
     );
+  }
+
+  String _legDataStatus(int index) {
+    if (loadingRaces) return 'Yükleniyor';
+    if (index >= raceRows.length) return 'Veri yok';
+    final runners = raceRows[index]['runners'] as List<dynamic>? ?? <dynamic>[];
+    return runners.isEmpty ? 'Veri yok' : '${runners.length} at';
+  }
+
+  String _legOddsText(int index) {
+    if (index >= raceRows.length) return 'Oran yok';
+    final runners = raceRows[index]['runners'] as List<dynamic>? ?? <dynamic>[];
+    final odds = runners.map((e) => (e as Map)['odds'])
+        .where((e) => e is num && e > 0).cast<num>().toList();
+    if (odds.isEmpty) return 'Oran yok';
+    odds.sort();
+    return 'En iyi ${odds.first}';
   }
 
   Widget _notice() {
@@ -940,11 +1014,17 @@ class _CouponPageState extends State<CouponPage> {
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
-                children: List<Widget>.generate(20, (int i) {
-                  final int horse = i + 1;
+                children: List<Widget>.generate(
+                  leg < raceRows.length
+                      ? (raceRows[leg]['runners'] as List<dynamic>? ?? <dynamic>[]).length
+                      : 0, (int i) {
+                  final runner = Map<String, dynamic>.from(
+                    (raceRows[leg]['runners'] as List<dynamic>)[i] as Map,
+                  );
+                  final int horse = (runner['number'] as num).toInt();
                   final bool selected = selections[leg].contains(horse);
                   return FilterChip(
-                    label: Text('$horse'),
+                    label: Text('${runner['number']}. ${runner['name'] ?? ''}'),
                     selected: selected,
                     selectedColor: gold,
                     onSelected: (_) {
