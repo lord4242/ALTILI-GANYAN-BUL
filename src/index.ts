@@ -1,4 +1,4 @@
-export interface Env {}
+export interface Env { DATA_PROVIDER_CONFIGURED?: string }
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -24,6 +24,35 @@ export default {
 
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    if (path === "/api/status") {
+      if (request.method !== "GET") {
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      }
+      const configured = _env.DATA_PROVIDER_CONFIGURED === "true";
+      return json({
+        ok: true,
+        service: "altili-ganyan-bul",
+        providerConfigured: configured,
+        predictionsEnabled: false,
+        message: configured
+          ? "Provider flag is enabled, but adapter validation is still required."
+          : "No verified race-data provider is connected. Predictions are disabled.",
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    if (path === "/api/races") {
+      if (request.method !== "GET") {
+        return json({ ok: false, error: "Method not allowed" }, 405);
+      }
+      return json({
+        ok: false,
+        providerConfigured: false,
+        races: [],
+        message: "Live race data is unavailable until a permitted provider is connected and validated.",
+      }, 503);
     }
 
     if (path === "/health") {
@@ -76,13 +105,14 @@ export default {
       }
 
       return json({
-        ok: true,
+        ok: false,
         service: "altili-ganyan-bul",
         endpoint: "/coupon",
         request: { city, date, budget },
         generated: false,
-        message: "API bağlantısı çalışıyor. Gerçek kupon üretimi için TJK yarış programı ve at performans verisi entegrasyonu henüz yapılmadı.",
-      });
+        error: "LIVE_DATA_NOT_CONFIGURED",
+        message: "Gerçek yarış programı ve doğrulanmış at performans verisi bağlı değil. Sahte kupon üretilmedi.",
+      }, 503);
     }
 
     return json({ ok: false, error: "Not found", routes: ["/health", "/coupon"] }, 404);
