@@ -83,7 +83,7 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
     });
     if (!response.ok) return venue;
     const html = await response.text();
-    const matches = [...html.matchAll(/href=["']([^"']+\\.pdf[^"']*)["']/gi)];
+    const matches = [...html.matchAll(/href=["']([^"']+\.pdf[^"']*)["']/gi)];
     const pdf = matches.map(m => new URL(m[1].replace(/&amp;/g, "&"), venue.url).toString()).find(v => /GunlukYarisProgrami|YarisProgrami/i.test(v));
     return pdf ? { ...venue, programPdfUrl: pdf } : venue;
   } catch { return venue; }
