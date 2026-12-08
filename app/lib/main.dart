@@ -292,8 +292,8 @@ class _CouponPageState extends State<CouponPage> {
   bool generatingCoupon = false;
 
   Future<void> generateCoupon() async {
-    if (budget <= 0 || selectedVenueId == null || raceRows.length < 6) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bütçe, yarış merkezi ve altı koşunun TJK verisi gerekli.')));
+    if (budget <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçerli bir kupon bütçesi gir.')));
       return;
     }
     setState(() => generatingCoupon = true);
@@ -301,7 +301,7 @@ class _CouponPageState extends State<CouponPage> {
       final response = await http.post(
         Uri.parse('$apiBaseUrl/coupon'),
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'date': _isoDate(raceDate), 'venueId': selectedVenueId, 'budget': budget}),
+        body: jsonEncode({'date': _isoDate(raceDate), 'budget': budget}),
       ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
