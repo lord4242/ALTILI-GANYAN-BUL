@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 const Color navy = Color(0xFF040A12);
@@ -17,7 +18,18 @@ const String kLogoHorseAsset = 'assets/images/logo_horse.png';
 const String kBannerRaceAsset = 'assets/images/banner_race.jpg';
 const String kTjkBadgeAsset = 'assets/images/tjk_badge.png';
 
-void main() => runApp(const AltiliApp());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
+    statusBarColor: navy,
+    statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: navy,
+    systemNavigationBarDividerColor: navy,
+    systemNavigationBarIconBrightness: Brightness.light,
+    systemNavigationBarContrastEnforced: false,
+  ));
+  runApp(const AltiliApp());
+}
 
 class AltiliApp extends StatelessWidget {
   const AltiliApp({super.key});
@@ -343,7 +355,7 @@ class _CouponPageState extends State<CouponPage> {
       backgroundColor: navy,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 18),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 34),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
