@@ -700,7 +700,7 @@ class _CouponPageState extends State<CouponPage> {
                         const SizedBox(width: 6),
                         Text(
                           generatingCoupon
-                              ? 'Yapay Zekâ kuponu hazırlıyor...'
+                              ? 'KUPON HAZIRLANIYOR...'
                               : 'Yapay Zekâ ile\nAltılı Kupon Oluştur',
                           textAlign: TextAlign.center,
                           maxLines: 2,
@@ -719,6 +719,42 @@ class _CouponPageState extends State<CouponPage> {
             ),
           ],
         ),
+        if (generatingCoupon) ...<Widget>[
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+            decoration: BoxDecoration(
+              color: const Color(0xFF172638),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: gold, width: 1.2),
+            ),
+            child: const Row(
+              children: <Widget>[
+                SizedBox(
+                  width: 23,
+                  height: 23,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.8,
+                    valueColor: AlwaysStoppedAnimation<Color>(gold),
+                  ),
+                ),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text('YAPAY ZEKÂ DEVREDE', style: TextStyle(color: gold, fontWeight: FontWeight.w900, fontSize: 13)),
+                      SizedBox(height: 3),
+                      Text('TJK yarış verileri analiz ediliyor, altılı kupon hazırlanıyor...', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
