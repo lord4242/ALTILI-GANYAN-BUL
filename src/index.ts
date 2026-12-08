@@ -103,29 +103,54 @@ function parseRaceProgram(html: string): Race[] {
   const decode = (value: string) => cleanCell(value)
     .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)));
-  const tables = [...html.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)];
-  for (const tableMatch of tables) {
-    const tableStart = tableMatch.index ?? 0;
-    const before = html.slice(Math.max(0, tableStart - 1800), tableStart);
-    const raceHeading = [...before.matchAll(/(?:<h[1-6]\b[^>]*>|<strong\b[^>]*>|<div\b[^>]*>)([\s\S]{0,220}?)(?:<\/h[1-6]>|<\/strong>|<\/div>)/gi)]
-      .map(m => decode(m[1])).reverse()
-      .find(t => /\b\d{1,2}\s*\.?\s*koşu\b/i.test(t));
-    const numberMatch = raceHeading?.match(/(\d{1,2})\s*\.?\s*koşu/i);
-    const raceNumber = numberMatch ? Number(numberMatch[1]) : races.length + 1;
-    const sixliStart = /6.{0,3}lı\s*ganyan[\s\S]{0,100}?bu\s*koşudan\s*başlar/i.test(decode(before));
-    const rows = [...tableMatch[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+
+  // TJK sayfalarında iç içe tablolar bulunabiliyor. Basit
+  // /<table>...</table>/ eşleşmesi ilk iç tablo kapanışında kesilir.
+  // Bu nedenle tablo sınırlarını derinlik sayacıyla çıkar.
+  const tables: { html: string; start: number }[] = [];
+  const tokens = /<\/?table\b[^>]*>/gi;
+  const stack: number[] = [];
+  let token: RegExpExecArray | null;
+  while ((token = tokens.exec(html)) !== null) {
+    if (/^<table\b/i.test(token[0])) {
+      stack.push(token.index);
+    } else {
+      const tableStart = stack.pop();
+      if (tableStart !== undefined) {
+        tables.push({ html: html.slice(tableStart, tokens.lastIndex), start: tableStart });
+      }
+    }
+  }
+
+  // En küçük tabloları önce işle; böylece dış tablo içindeki nested
+  // tablo satırları aynı koşuya ikinci kez eklenmez.
+  tables.sort((a, b) => a.html.length - b.html.length);
+  const seenRaceRows = new Set<string>();
+  for (const table of tables) {
+    const before = html.slice(Math.max(0, table.start - 2600), table.start);
+    const headingText = decode(before.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[\s\S]*?<\/style>/gi, " "));
+    const headingMatches = [...headingText.matchAll(/(\d{1,2})\s*\.?\s*koşu\b/gi)];
+    const raceNumber = headingMatches.length ? Number(headingMatches[headingMatches.length - 1][1]) : 0;
+    if (!raceNumber) continue;
+    const raceHeading = headingMatches.length
+      ? headingMatches[headingMatches.length - 1][0].replace(/\s+/g, " ")
+      : "Koşu " + raceNumber;
+    const sixliStart = /6\s*['’]?\s*lı\s*ganyan[\s\S]{0,160}?bu\s*koşudan\s*başlar/i.test(headingText);
+
+    const rows = [...table.html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
       .map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => decode(m[1])));
     if (rows.length < 2) continue;
     const headerIndex = rows.findIndex(row => {
       const h = row.join(" ").toLocaleLowerCase("tr-TR");
-      return (/(at\s*ismi|at\s*adı|horse\s*name|\bat\b)/i.test(h) &&
-        /(\bno\b|\bn\b|numara|jokey|jockey|siklet|kilo|weight)/i.test(h));
+      return /at\s*ismi|at\s*adı|horse\s*name/.test(h) &&
+        /(^|\s)(n|no|numara)(\s|$)|jokey|jockey|siklet|kilo|weight/.test(h);
     });
     if (headerIndex < 0) continue;
     const headers = rows[headerIndex].map(h => h.toLocaleLowerCase("tr-TR"));
     const findCol = (...patterns: RegExp[]) => headers.findIndex(h => patterns.some(p => p.test(h)));
     const noCol = findCol(/^n$/, /^no\b/, /numara/);
-    const nameCol = findCol(/at\s*ismi/, /at\s*ad[ıi]/, /horse\s*name/, /^at$/);
+    const nameCol = findCol(/at\s*ismi/, /at\s*ad[ıi]/, /horse\s*name/);
     const jockeyCol = findCol(/jokey/, /jockey/);
     const weightCol = findCol(/siklet/, /kilo/, /weight/);
     const drawCol = findCol(/^st$/, /start/, /kulvar/);
@@ -164,11 +189,19 @@ function parseRaceProgram(html: string): Race[] {
         raw: row,
       });
     }
-    if (runners.length) {
-      const duplicate = races.some(r => r.number === raceNumber);
+    if (runners.length < 1) continue;
+    const key = raceNumber + ":" + runners.map(r => r.number + "-" + r.name).join("|");
+    if (seenRaceRows.has(key)) continue;
+    seenRaceRows.add(key);
+    const existing = races.find(r => r.number === raceNumber);
+    if (existing) {
+      const known = new Set(existing.runners.map(r => r.number));
+      existing.runners.push(...runners.filter(r => !known.has(r.number)));
+      existing.sixliStart ||= sixliStart;
+    } else {
       races.push({
-        number: duplicate ? races.length + 1 : raceNumber,
-        title: raceHeading || "Koşu " + raceNumber,
+        number: raceNumber,
+        title: "Koşu " + raceNumber,
         time: null, distance: null, surface: null, sixliStart, runners,
       });
     }
