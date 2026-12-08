@@ -64,6 +64,7 @@ class CouponPage extends StatefulWidget {
 }
 
 class _CouponPageState extends State<CouponPage> {
+  // Production Worker: TJK official programme is the source of truth.
   static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
 
   bool providerConfigured = false;
