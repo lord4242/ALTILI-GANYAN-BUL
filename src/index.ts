@@ -234,24 +234,24 @@ function parseRaceProgram(html: string): Race[] {
   // Önce bu gerçek DOM yapısını oku; eski genel tablo ayrıştırıcısı yedekte kalsın.
   const races: Race[] = [];
   const decode = (value: string) => cleanCell(value)
-    .replace(/&#(\\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
+    .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)));
-  const tables = [...html.matchAll(/<table\\b[^>]*class=["'][^"']*tablesorter[^"']*["'][^>]*>[\\s\\S]*?<\\/table>/gi)];
+  const tables = [...html.matchAll(/<table\b[^>]*class=["'][^"']*tablesorter[^"']*["'][^>]*>[\s\S]*?<\/table>/gi)];
   for (const match of tables) {
     const tableHtml = match[0];
     const before = html.slice(Math.max(0, match.index! - 12000), match.index);
-    const headings = [...before.matchAll(/<h3\\b[^>]*class=["'][^"']*race-no[^"']*["'][^>]*>([\\s\\S]*?)<\\/h3>/gi)];
+    const headings = [...before.matchAll(/<h3\b[^>]*class=["'][^"']*race-no[^"']*["'][^>]*>([\s\S]*?)<\/h3>/gi)];
     const heading = headings.length ? decode(headings[headings.length - 1][1]) : "";
-    const numberMatch = heading.match(/(\\d{1,2})\\s*\\.?\\s*koşu/i);
+    const numberMatch = heading.match(/(\d{1,2})\s*\.?\s*koşu/i);
     if (!numberMatch) continue;
     const number = Number(numberMatch[1]);
-    const configMatch = [...before.matchAll(/<h3\\b[^>]*class=["'][^"']*race-config[^"']*["'][^>]*>([\\s\\S]*?)<\\/h3>/gi)].pop();
+    const configMatch = [...before.matchAll(/<h3\b[^>]*class=["'][^"']*race-config[^"']*["'][^>]*>([\s\S]*?)<\/h3>/gi)].pop();
     const config = configMatch ? decode(configMatch[1]) : "";
-    const sixliStart = /(?:1|2)\\s*\\.?\\s*6\\s*['’]?\\s*l[ıi]\\s*ganyan[\\s\\S]{0,180}?bu\\s*koşudan\\s*başlar/i.test(decode(before.slice(-5000)));
+    const sixliStart = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,180}?bu\s*koşudan\s*başlar/i.test(decode(before.slice(-5000)));
     const runners: Runner[] = [];
-    const rows = [...tableHtml.matchAll(/<tr\\b[^>]*>([\\s\\S]*?)<\\/tr>/gi)];
+    const rows = [...tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
     for (const rowMatch of rows) {
-      const cells = [...rowMatch[1].matchAll(/<td\\b([^>]*)>([\\s\\S]*?)<\\/td>/gi)];
+      const cells = [...rowMatch[1].matchAll(/<td\b([^>]*)>([\s\S]*?)<\/td>/gi)];
       if (!cells.length) continue;
       const values: Record<string,string> = {};
       for (const cell of cells) {
@@ -259,12 +259,12 @@ function parseRaceProgram(html: string): Race[] {
         const key = cls.match(/gunluk-GunlukYarisProgrami-([A-Za-z0-9]+)/)?.[1];
         if (key) values[key] = decode(cell[2]);
       }
-      const number = Number((values.SiraId || "").match(/^\\s*(\\d{1,2})/)?.[1] || "");
-      const name = (values.AtAdi || "").replace(/\\s*\\(\\d+\\)\\s*/g, " ").trim();
+      const number = Number((values.SiraId || "").match(/^\s*(\d{1,2})/)?.[1] || "");
+      const name = (values.AtAdi || "").replace(/\s*\(\d+\)\s*/g, " ").trim();
       if (!Number.isInteger(number) || number < 1 || !name || !/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(name)) continue;
       const numeric = (v?: string): number | null => {
         if (!v) return null;
-        const m = v.replace(",", ".").match(/-?\\d+(?:\\.\\d+)?/);
+        const m = v.replace(",", ".").match(/-?\d+(?:\.\d+)?/);
         return m ? Number(m[0]) : null;
       };
       runners.push({
@@ -277,8 +277,8 @@ function parseRaceProgram(html: string): Race[] {
     if (!runners.length) continue;
     races.push({
       number, title: config || ("Koşu " + number),
-      time: heading.match(/\\b\\d{1,2}[:.]\\d{2}\\b/)?.[0] ?? null,
-      distance: config.match(/\\b\\d{3,4}\\s*m\\b/i)?.[0] ?? null,
+      time: heading.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null,
+      distance: config.match(/\b\d{3,4}\s*m\b/i)?.[0] ?? null,
       surface: /çim/i.test(config) ? "Çim" : /kum/i.test(config) ? "Kum" : null,
       sixliStart, runners
     });
