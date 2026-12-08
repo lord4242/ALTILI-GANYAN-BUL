@@ -134,7 +134,15 @@ function parseRaceProgram(html: string): Race[] {
     const raceHeading = headingMatches.length
       ? headingMatches[headingMatches.length - 1][0].replace(/\s+/g, " ")
       : "Koşu " + raceNumber;
-    const sixliStart = /6\s*['’]?\s*lı\s*ganyan[\s\S]{0,160}?bu\s*koşudan\s*başlar/i.test(headingText);
+    // TJK marks the 6'lı start AFTER the runner table, not before it.
+    // Read the text between this table and the next race heading.
+    const afterTableText = decode(html.slice(
+      table.start + table.html.length,
+      table.start + table.html.length + 2200,
+    ).replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style\b[\s\S]*?<\/style>/gi, " "));
+    const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*lı\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i;
+    const sixliStart = sixliMarker.test(headingText) || sixliMarker.test(afterTableText);
 
     const rows = [...table.html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
       .map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => decode(m[1])));
@@ -364,11 +372,15 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
           if (current && current.runners.length) races.push(current);
           const n = Number(heading[1]);
           current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, runners: [] };
-          if (/1\.\s*Altılı/.test(line) && /1\.\s*Ayak/.test(line)) current.sixliStart = true;
+          if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*lı\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) current.sixliStart = true;
           continue;
         }
         if (!current) continue;
-        if (!current.sixliStart && /1\.\s*Altılı/.test(line) && /1\.\s*Ayak/.test(line)) current.sixliStart = true;
+        // In the official PDF this marker is a separate line after the runners.
+        if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*lı\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) {
+          current.sixliStart = true;
+          continue;
+        }
         const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
         if (!row) continue;
         const number = Number(row[1]);
@@ -464,9 +476,9 @@ export default {
               signal: AbortSignal.timeout(15000),
             });
             if (programResponse.ok) races = parseRaceProgram(await programResponse.text());
-            if (races.length < 6) {
+            if (races.length < 6 || !races.some(r => r.sixliStart)) {
               const pdfRaces = await fetchAndParseTjkPdf(selected[0]);
-              if (pdfRaces.length > races.length) races = pdfRaces;
+              if (pdfRaces.length > races.length || (pdfRaces.some(r => r.sixliStart) && !races.some(r => r.sixliStart))) races = pdfRaces;
             }
           } catch { /* Structured data remains unavailable if TJK cannot be read. */ }
         }
@@ -503,9 +515,9 @@ export default {
         });
         if (!response.ok) return json({ ok: false, error: "TJK_PROGRAM_FETCH_FAILED", message: "TJK program sayfası okunamadı." }, 503);
         let races = parseRaceProgram(await response.text());
-        if (races.length < 6) {
+        if (races.length < 6 || !races.some(r => r.sixliStart)) {
           const pdfRaces = await fetchAndParseTjkPdf(await enrichVenueProgram(venue));
-          if (pdfRaces.length > races.length) races = pdfRaces;
+          if (pdfRaces.length > races.length || (pdfRaces.some(r => r.sixliStart) && !races.some(r => r.sixliStart))) races = pdfRaces;
         }
         if (races.length < 6 || races.some(r => r.runners.length === 0))
           return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
