@@ -223,13 +223,14 @@ class _CouponPageState extends State<CouponPage> {
   }
 
   Future<void> _checkProvider() async {
+    var reachable = false;
     try {
       final response = await http
           .get(Uri.parse('$apiBaseUrl/api/status'))
           .timeout(const Duration(seconds: 10));
       final Map<String, dynamic> data =
           jsonDecode(response.body) as Map<String, dynamic>;
-      final reachable = response.statusCode == 200 && data['ok'] == true;
+      reachable = response.statusCode == 200 && data['ok'] == true;
       Map<String, dynamic>? aiCheck;
       if (reachable && data['aiConfigured'] == true) {
         final aiResponse = await http
@@ -255,9 +256,11 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted) return;
       setState(() {
         providerConfigured = false;
-        serverReachable = false;
+        serverReachable = reachable;
         checkingProvider = false;
-        providerMessage = 'Bağlantı kontrolü başarısız: $error';
+        providerMessage = reachable
+            ? 'Gemini bağlantı kontrolü başarısız: $error'
+            : 'Sunucuya ulaşılamıyor';
       });
     }
   }
