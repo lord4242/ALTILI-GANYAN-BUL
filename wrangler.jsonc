@@ -2,5 +2,6 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "altili-ganyan-bul",
   "main": "src/index.ts",
-  "compatibility_date": "2026-12-07"
+  "compatibility_date": "2026-12-07",
+  "account_id": "4b215eea739564935e63cf09fab45c57"
 }
