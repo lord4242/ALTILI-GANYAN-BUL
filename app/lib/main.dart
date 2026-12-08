@@ -406,32 +406,6 @@ class _CouponPageState extends State<CouponPage> {
               ),
             ),
             Positioned(
-              right: 10,
-              top: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-                decoration: BoxDecoration(
-                  color: couponReady ? const Color(0xE6197A45) : const Color(0xCC101D2B),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: couponReady ? green : gold, width: 1),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(couponReady ? Icons.check_circle : Icons.flag,
-                      color: couponReady ? Colors.white : gold, size: 13),
-                    const SizedBox(width: 5),
-                    Text(
-                      couponReady
-                        ? '$selectedSixliNumber. ALTILI HAZIR'
-                        : '$selectedSixliNumber. ALTILI SEÇİLİ',
-                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Positioned(
               left: 9,
               top: 13,
               bottom: 13,
@@ -806,8 +780,14 @@ class _CouponPageState extends State<CouponPage> {
                 Icon(Icons.flag, color: Colors.white, size: 20),
                 SizedBox(width: 7),
                 Text(
-                  'Önerilen Altılı Kupon',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5),
+                  couponReady
+                      ? '$selectedSixliNumber. ALTILI HAZIR'
+                      : '$selectedSixliNumber. ALTILI KUPONU',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 16.5,
+                    color: couponReady ? green : Colors.white,
+                  ),
                 ),
               ],
             ),
