@@ -8,9 +8,9 @@ Flutter Android starter and Cloudflare Worker API.
 - TJK daily venue discovery and a structured race-table parser (requires live-page validation for each venue).
 - Google Gemini API integration for race-card analysis using the free-tier `gemini-2.5-flash` model by default. AI picks are validated against horse numbers present in the parsed TJK runner list; a transparent score-based fallback is used when Gemini is not configured or unavailable.
 - GitHub Actions Android release build workflow.
-- Ordered race research/reference links are stored in `config/race_sources.json` (TJK first; e-Bayi excluded).
-- `config/race_sources.json` lists seven research sources. They are not yet seven live automated feeds; do not describe them as automatically compared.
-- The parser must be verified against the live TJK HTML before relying on generated coupons. The current coupon path uses the first six parsed races and is not yet a verified 6'lı start-leg detector.
+- TJK is the first and authoritative race-card source. The coupon endpoint then checks seven public research sites (Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner, TJK Bülten, Simitci Altılı) for matching date/city material before sending the material to Gemini.
+- Research-site requests are best-effort public-page reads only. Unavailable, stale, or date/city-mismatched pages are excluded and reported; no login, paywall, CAPTCHA, or access restriction is bypassed.
+- The TJK HTML parser and sixli-start marker must pass live validation. Coupon generation now refuses to return a coupon if the sixli start cannot be confirmed or Gemini cannot return all six legs. This still requires live end-to-end validation and historical backtesting.
 
 ## Android build
 GitHub Actions builds a release APK on each push to main and stores it as the `altili-ganyan-bul-apk` workflow artifact. The workflow can also be started manually from Actions > Android build > Run workflow.
