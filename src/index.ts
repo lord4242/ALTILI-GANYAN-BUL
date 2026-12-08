@@ -91,7 +91,7 @@ type Runner = {
   draw: string | null; recentForm: string | null; handicap: number | null;
   agf: number | null; odds: number | null; raw: string[];
 };
-type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; runners: Runner[] };
+type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; runners: Runner[] };
 
 function cleanCell(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
@@ -112,6 +112,7 @@ function parseRaceProgram(html: string): Race[] {
       .find(t => /\b\d{1,2}\s*\.?\s*koşu\b/i.test(t));
     const numberMatch = raceHeading?.match(/(\d{1,2})\s*\.?\s*koşu/i);
     const raceNumber = numberMatch ? Number(numberMatch[1]) : races.length + 1;
+    const sixliStart = /6.{0,3}lı\\s*ganyan[\\s\\S]{0,100}?bu\\s*koşudan\\s*başlar/i.test(decode(before));
     const rows = [...tableMatch[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
       .map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => decode(m[1])));
     if (rows.length < 2) continue;
@@ -168,7 +169,7 @@ function parseRaceProgram(html: string): Race[] {
       races.push({
         number: duplicate ? races.length + 1 : raceNumber,
         title: raceHeading || "Koşu " + raceNumber,
-        time: null, distance: null, surface: null, runners,
+        time: null, distance: null, surface: null, sixliStart, runners,
       });
     }
   }
@@ -187,7 +188,50 @@ function scoreRunner(runner: Runner): number {
 }
 
 type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string };
-async function getAiPicks(env: Env, date: string, venue: string, races: Race[]): Promise<AiPick[] | null> {
+type ResearchSource = { id: string; name: string; url: string; role: string };
+type ResearchResult = { id: string; name: string; status: "read" | "unavailable" | "stale_or_unmatched"; excerpt?: string; error?: string };
+const RESEARCH_SOURCES: ResearchSource[] = [
+  { id: "puanli_bulten", name: "Puanlı Bülten", url: "https://puanlibulten.com/", role: "bağımsız puan, AGF ve form" },
+  { id: "beygir", name: "Beygir", url: "https://www.beygir.com/", role: "bülten, form, jokey ve koşu verisi" },
+  { id: "hipodrom", name: "Hipodrom", url: "https://www.hipodrom.com/", role: "yarış yorumu ve performans" },
+  { id: "altili_ganyan", name: "Altılı Ganyan", url: "https://www.altiliganyan.com/", role: "editör yorumu ve hazır kupon" },
+  { id: "bilyoner", name: "Bilyoner", url: "https://www.bilyoner.com/tjk/at-yarisi-tahminleri", role: "uzman kuponları ve sürpriz seçimleri" },
+  { id: "tjk_bulten", name: "TJK Bülten", url: "https://tjkbulten.com/", role: "bağımsız bülten ve model görüşü" },
+  { id: "simitci_altili", name: "Simitci Altılı", url: "https://simitcialtili.com/", role: "yayınlanmış AI kuponları ve yorumlar" },
+];
+function htmlToResearchText(html: string): string {
+  return html.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<noscript\\b[\\s\\S]*?<\\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/\\s+/g, " ").trim();
+}
+async function fetchResearchSources(date: string, venue: string): Promise<{ results: ResearchResult[]; context: string }> {
+  const [year, month, day] = date.split("-");
+  const dateText = day + "." + month + "." + year;
+  const results = await Promise.all(RESEARCH_SOURCES.map(async source => {
+    try {
+      const response = await fetch(source.url, {
+        headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)", "Accept-Language": "tr-TR,tr;q=0.9" },
+        signal: AbortSignal.timeout(6500),
+      });
+      if (!response.ok) return { id: source.id, name: source.name, status: "unavailable" as const, error: "HTTP " + response.status };
+      const text = htmlToResearchText(await response.text());
+      if (text.length < 120) return { id: source.id, name: source.name, status: "unavailable" as const, error: "İçerik alınamadı" };
+      const hasDate = text.includes(dateText) || text.includes(date);
+      const hasVenue = text.toLocaleLowerCase("tr-TR").includes(venue.toLocaleLowerCase("tr-TR"));
+      const excerpt = text.slice(0, 6500);
+      return { id: source.id, name: source.name, status: hasDate && hasVenue ? "read" as const : "stale_or_unmatched" as const, excerpt };
+    } catch (error) {
+      return { id: source.id, name: source.name, status: "unavailable" as const, error: error instanceof Error ? error.message : "Kaynak okunamadı" };
+    }
+  }));
+  const context = results.filter(r => r.status === "read" && r.excerpt)
+    .map(r => "KAYNAK: " + r.name + "\\n" + r.excerpt).join("\\n\\n").slice(0, 26000);
+  return { results: results.map(({ excerpt, ...meta }) => meta), context };
+}
+async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string): Promise<AiPick[] | null> {
   if (!env.GEMINI_API_KEY) return null;
   const model = env.GEMINI_MODEL || "gemini-2.5-flash";
   const raceData = races.map((race) => ({
@@ -202,9 +246,11 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[]):
   const prompt = [
     "Türk at yarışı verilerini analiz eden yardımcı olarak davran.",
     "Yalnızca verilen yarış verilerini kullan; at, istatistik veya sonuç uydurma.",
-    "Her koşu için mevcut at numaralarından 1-3 seçim yap. Kazanma garantisi verme.",
-    'Yalnızca şu JSON biçiminde yanıt ver: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}',
-    JSON.stringify({ date, venue, races: raceData })
+    "Önce TJK verisini esas al. Sonra tarih ve şehir eşleşmesi doğrulanmış kaynak yorumlarını karşılaştır; aynı görüşleri bağımsız kanıt gibi iki kez sayma.",
+    "Favori, form, jokey, kilo, handikap, AGF ve oranı birlikte tart. Mantıklı sürpriz adaylarını değerlendir; sırf farklı olsun diye zayıf at ekleme.",
+    "Altılı altı ayağın her biri için 1-6 at seç. Sadece TJK listesinde bulunan numaraları kullan. Kaynakta tarih/şehir eşleşmesi yoksa onu yok say.",
+    'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}',
+    JSON.stringify({ date, venue, officialTjkRaces: raceData, externalResearch: researchContext })
   ].join("\n\n");
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
   const response = await fetch(endpoint, {
@@ -322,14 +368,21 @@ export default {
         const races = parseRaceProgram(await response.text());
         if (races.length < 6 || races.some(r => r.runners.length === 0))
           return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
+        const sixliStartIndex = races.findIndex(r => r.sixliStart);
+        if (sixliStartIndex < 0 || sixliStartIndex + 6 > races.length)
+          return json({ ok: false, error: "SIXLI_START_NOT_FOUND", message: "TJK sayfasında 6'lı ganyanın başlangıç koşusu doğrulanamadı. Yanlış ayaklardan kupon yapılmadı." }, 503);
+        const targetRaces = races.slice(sixliStartIndex, sixliStartIndex + 6);
+        const research = await fetchResearchSources(isoDate, venue.name);
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
-        try { aiPicks = await getAiPicks(env, isoDate, venue.name, races.slice(0, 6)); }
+        try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, research.context); }
         catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
-        const legs = races.slice(0, 6).map(race => {
-          const aiPick = aiPicks?.find(p => p.raceNumber === race.number);
-          const chosen = aiPick ? race.runners.filter(h => aiPick.horseNumbers.includes(h.number)) : [...race.runners].sort((a,b) => scoreRunner(b)-scoreRunner(a)).slice(0, 3);
-          return { raceNumber: race.number, reason: aiPick?.reason ?? "Gemini erişilemedi; istatistiksel puanlama kullanıldı.",
+        if (!aiPicks || targetRaces.some(r => !aiPicks!.some(p => p.raceNumber === r.number)))
+          return json({ ok: false, error: "AI_ANALYSIS_INCOMPLETE", aiError, sources: research.results, message: "Gemini altı ayağın tamamı için doğrulanmış seçim üretemedi. Rastgele veya eksik kupon gösterilmedi." }, 503);
+        const legs = targetRaces.map(race => {
+          const aiPick = aiPicks!.find(p => p.raceNumber === race.number)!;
+          const chosen = race.runners.filter(h => aiPick.horseNumbers.includes(h.number));
+          return { raceNumber: race.number, reason: aiPick.reason,
             horses: chosen.map(h => ({ number:h.number, name:h.name, score:scoreRunner(h), agf:h.agf, odds:h.odds, recentForm:h.recentForm })) };
         });
         let trimmed = legs.map(l => l.horses);
@@ -342,8 +395,8 @@ export default {
         return json({
           ok: true, generated: true, method: aiPicks ? "ai_with_validated_tjk_data" : "transparent_form_agf_handicap_odds_score",
           aiUsed: Boolean(aiPicks), aiError,
-          disclaimer: aiPicks ? "Yapay zekâ yalnızca ayrıştırılan TJK yarış verilerini değerlendirdi. Tahmin garantisi değildir." : "Gemini anahtarı yok veya Gemini yanıtı alınamadı; istatistiksel puanlama kullanıldı. Tahmin garantisi değildir.",
-          source: "TJK", sourceCount: 1, sources: [{id:"tjk",status:"read",role:"official_program"}],
+          disclaimer: "TJK resmi programı temel alındı; tarih/şehir eşleşmesi doğrulanan açık kaynak yorumları karşılaştırıldı. Tahmin garantisi değildir.",
+          source: "TJK + bağımsız araştırma", sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
           date: isoDate, venue: venue.name, legs: finalLegs,
           combinations: trimmed.reduce((n,h)=>n*h.length,1), unitCost: 1,
           budget: body.budget,
