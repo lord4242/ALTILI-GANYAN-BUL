@@ -457,6 +457,37 @@ export default {
       ? json({ ok: true, service: "altili-ganyan-bul", status: "healthy", timestamp: new Date().toISOString() })
       : json({ ok: false, error: "Method not allowed" }, 405);
 
+    if (path === "/api/ai-check") {
+      if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
+      if (!env.GEMINI_API_KEY) {
+        return json({ ok: false, aiConnected: false, error: "GEMINI_API_KEY_MISSING", message: "Cloudflare Worker Secret olarak GEMINI_API_KEY tanımlanmamış." }, 503);
+      }
+      const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+      const startedAt = Date.now();
+      try {
+        const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "Bağlantı testi. Yalnızca OK yaz." }] }],
+            generationConfig: { temperature: 0, maxOutputTokens: 8 }
+          }),
+          signal: AbortSignal.timeout(15000)
+        });
+        if (!response.ok) {
+          const detail = (await response.text()).slice(0, 500);
+          return json({ ok: false, aiConnected: false, model, httpStatus: response.status, error: "GEMINI_API_ERROR", detail, latencyMs: Date.now() - startedAt }, 502);
+        }
+        const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] } };
+        const answer = result.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim() || "";
+        if (!answer) return json({ ok: false, aiConnected: false, model, error: "GEMINI_EMPTY_RESPONSE", latencyMs: Date.now() - startedAt }, 502);
+        return json({ ok: true, aiConnected: true, model, response: answer, latencyMs: Date.now() - startedAt, timestamp: new Date().toISOString() });
+      } catch (error) {
+        return json({ ok: false, aiConnected: false, model, error: "GEMINI_CONNECTION_FAILED", message: error instanceof Error ? error.message : "Gemini bağlantısı kurulamadı." }, 502);
+      }
+    }
+
     if (path === "/api/status") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
       const aiConfigured = Boolean(env.GEMINI_API_KEY);
@@ -612,6 +643,6 @@ export default {
         return json({ ok: false, error: "COUPON_PIPELINE_FAILED", message: error instanceof Error ? error.message : "Kupon analizi başarısız." }, 503);
       }
     }
-    return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/races", "/coupon"] }, 404);
+    return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/ai-check", "/api/races", "/coupon"] }, 404);
   },
 };
