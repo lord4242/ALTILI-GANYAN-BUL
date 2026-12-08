@@ -101,7 +101,11 @@ type Runner = {
   draw: string | null; recentForm: string | null; handicap: number | null;
   agf: number | null; odds: number | null; raw: string[];
 };
-type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; runners: Runner[] };
+type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; sixliNumber?: number | null; runners: Runner[] };
+function getSixliNumber(value: string): number | null {
+  const match = value.match(/([12])\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i);
+  return match ? Number(match[1]) : null;
+}
 
 function cleanCell(value: string): string {
   return value.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
@@ -154,7 +158,8 @@ function parseRaceProgramLegacy(html: string): Race[] {
     ).replace(/<script\b[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[\s\S]*?<\/style>/gi, " "));
     const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i;
-    const sixliStart = sixliMarker.test(headingText) || sixliMarker.test(afterTableText);
+    const sixliNumber = getSixliNumber(headingText) ?? getSixliNumber(afterTableText);
+    const sixliStart = sixliNumber !== null;
 
     const rows = [...table.html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
       .map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => decode(m[1])));
@@ -218,11 +223,12 @@ function parseRaceProgramLegacy(html: string): Race[] {
       const known = new Set(existing.runners.map(r => r.number));
       existing.runners.push(...runners.filter(r => !known.has(r.number)));
       existing.sixliStart ||= sixliStart;
+      existing.sixliNumber ??= sixliNumber;
     } else {
       races.push({
         number: raceNumber,
         title: "Koşu " + raceNumber,
-        time: null, distance: null, surface: null, sixliStart, runners,
+        time: null, distance: null, surface: null, sixliStart, sixliNumber, runners,
       });
     }
   }
@@ -277,7 +283,8 @@ function parseRaceProgram(html: string): Race[] {
     const nextHeadingAt = afterTable.search(/<h3\b[^>]*class=["'][^"']*race-no/i);
     const afterTableWindow = nextHeadingAt >= 0 ? afterTable.slice(0, nextHeadingAt) : afterTable.slice(0, 5000);
     const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,180}?bu\s*koşudan\s*başlar/i;
-    const sixliStart = sixliMarker.test(decode(before.slice(-5000))) || sixliMarker.test(decode(afterTableWindow));
+    const sixliNumber = getSixliNumber(decode(before.slice(-5000))) ?? getSixliNumber(decode(afterTableWindow));
+    const sixliStart = sixliNumber !== null;
     const runners: Runner[] = [];
     const rows = [...tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
     for (const rowMatch of rows) {
@@ -312,7 +319,7 @@ function parseRaceProgram(html: string): Race[] {
       time: heading.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null,
       distance: config.match(/\b\d{3,4}\s*m\b/i)?.[0] ?? null,
       surface: /çim/i.test(config) ? "Çim" : /kum/i.test(config) ? "Kum" : null,
-      sixliStart, runners
+      sixliStart, sixliNumber, runners
     });
   }
   const unique = [...new Map(races.map(r => [r.number, r])).values()].sort((a,b)=>a.number-b.number);
@@ -521,13 +528,16 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
         if (heading) {
           if (current && current.runners.length) races.push(current);
           const n = Number(heading[1]);
-          current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, runners: [] };
-          if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) current.sixliStart = true;
+          current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
+          current.sixliNumber = getSixliNumber(line);
+          current.sixliStart = current.sixliNumber !== null;
           continue;
         }
         if (!current) continue;
         // In the official PDF this marker is a separate line after the runners.
-        if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) {
+        const markerNumber = getSixliNumber(line);
+        if (markerNumber !== null) {
+          current.sixliNumber = markerNumber;
           current.sixliStart = true;
           continue;
         }
@@ -669,6 +679,13 @@ export default {
           officialUrl: requestedId ? selected[0].url : null,
           races, raceCount: races.length, runnerCount: races.reduce((n, race) => n + race.runners.length, 0),
           sixliStartIndex: races.findIndex(r => r.sixliStart),
+          sixliPools: [1, 2].map(sixliNumber => {
+            const startIndex = races.findIndex(r => r.sixliNumber === sixliNumber);
+            const poolRaces = startIndex >= 0 ? races.slice(startIndex, startIndex + 6) : [];
+            return { sixliNumber, startRace: poolRaces[0]?.number ?? null,
+              endRace: poolRaces.length === 6 ? poolRaces[5].number : null,
+              races: poolRaces.length === 6 ? poolRaces : [] };
+          }).filter(pool => pool.races.length === 6),
           sixliRaces: (() => { const i = races.findIndex(r => r.sixliStart); return i >= 0 ? races.slice(i, i + 6) : []; })(),
           structuredDataAvailable: races.length > 0, predictionsEnabled: Boolean(env.GEMINI_API_KEY) && races.length > 0,
           programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
@@ -682,7 +699,7 @@ export default {
     if (path === "/coupon") {
       if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       try {
-        const body = await request.json() as { date?: string; venueId?: string; budget?: number };
+        const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number };
         const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
         const tjkDate = dateToTjk(isoDate);
         if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
@@ -694,6 +711,7 @@ export default {
         let venue: Venue | null = null;
         let races: Race[] = [];
         let sixliStartIndex = -1;
+        const selectedSixliNumber = body.sixliNumber === 2 ? 2 : 1;
         const scanErrors: string[] = [];
         for (const candidateVenue of candidateVenues) {
           try {
@@ -707,7 +725,7 @@ export default {
               const pdfRaces = await fetchAndParseTjkPdf(await enrichVenueProgram(candidateVenue));
               if (pdfRaces.length > parsed.length || (pdfRaces.some(r => r.sixliStart) && !parsed.some(r => r.sixliStart))) parsed = pdfRaces;
             }
-            const startIndex = parsed.findIndex(r => r.sixliStart);
+            const startIndex = parsed.findIndex(r => r.sixliNumber === selectedSixliNumber);
             if (parsed.length < 6 || parsed.some(r => r.runners.length === 0) || startIndex < 0 || startIndex + 6 > parsed.length) {
               scanErrors.push(candidateVenue.name + ": program/6'lı doğrulanamadı");
               continue;
@@ -818,7 +836,8 @@ export default {
             : "TJK resmi programı ve Gemini analizi kullanıldı; altı harici kaynaktan hiçbiri aynı tarih, hipodrom ve at adlarıyla doğrulanamadı. Tahmin garantisi değildir.",
           source: research.results.some(r => r.status === "read") ? "TJK + doğrulanmış açık kaynaklar" : "TJK + Gemini",
           sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
-          date: isoDate, venue: venue.name, legs: finalLegs,
+          date: isoDate, venue: venue.name, sixliNumber: selectedSixliNumber,
+          startRace: targetRaces[0].number, endRace: targetRaces[5].number, legs: finalLegs,
           combinations, unitCost, totalCost: combinations * unitCost,
           budget: body.budget,
         });
