@@ -15,7 +15,7 @@ const Color green = Color(0xFF39E66B);
 const Color orange = Color(0xFFFF9F2E);
 
 const String kLogoHorseAsset = 'assets/images/logo_horse.png';
-const String kBannerRaceAsset = 'assets/images/banner_race.png';
+const String kBannerRaceAsset = 'assets/images/banner_race.jpg';
 const String kTjkBadgeAsset = 'assets/images/tjk_badge.png';
 
 void main() => runApp(const AltiliApp());
