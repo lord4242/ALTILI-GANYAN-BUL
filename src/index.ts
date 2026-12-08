@@ -206,7 +206,7 @@ function htmlToResearchText(html: string): string {
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
     .replace(/\s+/g, " ").trim();
 }
-async function fetchResearchSources(date: string, venue: string): Promise<{ results: ResearchResult[]; context: string }> {
+async function fetchResearchSources(date: string, venue: string, races: Race[]): Promise<{ results: ResearchResult[]; context: string }> {
   const [year, month, day] = date.split("-");
   const dateText = day + "." + month + "." + year;
   const results = await Promise.all(RESEARCH_SOURCES.map(async source => {
@@ -219,9 +219,18 @@ async function fetchResearchSources(date: string, venue: string): Promise<{ resu
       const text = htmlToResearchText(await response.text());
       if (text.length < 120) return { id: source.id, name: source.name, status: "unavailable" as const, error: "İçerik alınamadı" };
       const hasDate = text.includes(dateText) || text.includes(date);
-      const hasVenue = text.toLocaleLowerCase("tr-TR").includes(venue.toLocaleLowerCase("tr-TR"));
-      const excerpt = text.slice(0, 6500);
-      return { id: source.id, name: source.name, status: hasDate && hasVenue ? "read" as const : "stale_or_unmatched" as const, excerpt };
+      const normalized = text.toLocaleLowerCase("tr-TR");
+      const hasVenue = normalized.includes(venue.toLocaleLowerCase("tr-TR"));
+      const matchedHorses = [...new Set(races.flatMap(r => r.runners.map(h => h.name))
+        .filter(name => name.length >= 4 && normalized.includes(name.toLocaleLowerCase("tr-TR"))))];
+      const verifiedMatch = hasDate && hasVenue && matchedHorses.length >= 2;
+      let excerpt = "";
+      if (verifiedMatch) {
+        const positions = matchedHorses.slice(0, 3).map(name => normalized.indexOf(name.toLocaleLowerCase("tr-TR")));
+        excerpt = text.slice(Math.max(0, Math.min(...positions) - 900), Math.max(0, Math.min(...positions) - 900) + 6500);
+      }
+      return { id: source.id, name: source.name, status: verifiedMatch ? "read" as const : "stale_or_unmatched" as const, excerpt: excerpt || undefined,
+        error: verifiedMatch ? undefined : "Aynı tarih, hipodrom ve en az iki TJK at adı birlikte doğrulanamadı." };
     } catch (error) {
       return { id: source.id, name: source.name, status: "unavailable" as const, error: error instanceof Error ? error.message : "Kaynak okunamadı" };
     }
@@ -339,6 +348,8 @@ export default {
           date: isoDate, venues: selected, venueCount: selected.length,
           officialUrl: requestedId ? selected[0].url : null,
           races, raceCount: races.length, runnerCount: races.reduce((n, race) => n + race.runners.length, 0),
+          sixliStartIndex: races.findIndex(r => r.sixliStart),
+          sixliRaces: (() => { const i = races.findIndex(r => r.sixliStart); return i >= 0 ? races.slice(i, i + 6) : []; })(),
           structuredDataAvailable: races.length > 0, predictionsEnabled: Boolean(env.GEMINI_API_KEY) && races.length > 0,
           programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
           message: races.length ? "Yarış programı sayfası tarandı; ayrıştırılabilen koşular döndürüldü." : "Yarış merkezi bulundu ancak TJK sayfasından yapılandırılmış koşu/at tablosu okunamadı.",
@@ -371,7 +382,7 @@ export default {
         if (sixliStartIndex < 0 || sixliStartIndex + 6 > races.length)
           return json({ ok: false, error: "SIXLI_START_NOT_FOUND", message: "TJK sayfasında 6'lı ganyanın başlangıç koşusu doğrulanamadı. Yanlış ayaklardan kupon yapılmadı." }, 503);
         const targetRaces = races.slice(sixliStartIndex, sixliStartIndex + 6);
-        const research = await fetchResearchSources(isoDate, venue.name);
+        const research = await fetchResearchSources(isoDate, venue.name, targetRaces);
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
         try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, research.context); }
@@ -380,15 +391,27 @@ export default {
           return json({ ok: false, error: "AI_ANALYSIS_INCOMPLETE", aiError, sources: research.results, message: "Gemini altı ayağın tamamı için doğrulanmış seçim üretemedi. Rastgele veya eksik kupon gösterilmedi." }, 503);
         const legs = targetRaces.map(race => {
           const aiPick = aiPicks!.find(p => p.raceNumber === race.number)!;
-          const chosen = race.runners.filter(h => aiPick.horseNumbers.includes(h.number));
+          const chosen = race.runners.filter(h => aiPick.horseNumbers.includes(h.number)).sort((a, b) => scoreRunner(b) - scoreRunner(a));
           return { raceNumber: race.number, reason: aiPick.reason,
             horses: chosen.map(h => ({ number:h.number, name:h.name, score:scoreRunner(h), agf:h.agf, odds:h.odds, recentForm:h.recentForm })) };
         });
         let trimmed = legs.map(l => l.horses);
-        while (trimmed.reduce((n, h) => n * h.length, 1) > (body.budget ?? 0) && trimmed.some(h => h.length > 1)) {
-          const largest = trimmed.map(h => h.length).reduce((a,b)=>Math.max(a,b),0);
-          const index = trimmed.findIndex(h => h.length === largest);
-          trimmed[index] = trimmed[index].slice(0, -1);
+        const unitCost = 1;
+        while (trimmed.reduce((n, h) => n * h.length, 1) * unitCost > (body.budget ?? 0) && trimmed.some(h => h.length > 1)) {
+          let removeLeg = -1;
+          let lowestScore = Number.POSITIVE_INFINITY;
+          for (let i = 0; i < trimmed.length; i++) {
+            if (trimmed[i].length <= 1) continue;
+            const candidate = trimmed[i][trimmed[i].length - 1];
+            const score = legs[i].horses.find(h => h.number === candidate)?.score ?? 0;
+            if (score < lowestScore) { lowestScore = score; removeLeg = i; }
+          }
+          if (removeLeg < 0) break;
+          trimmed[removeLeg].pop();
+        }
+        const combinations = trimmed.reduce((n, h) => n * h.length, 1);
+        if (combinations * unitCost > (body.budget ?? 0)) {
+          return json({ ok: false, error: "BUDGET_TOO_LOW", minimumCost: unitCost, message: "En az bir kolonun tutarı bütçeyi aşıyor." }, 400);
         }
         const finalLegs = legs.map((l,i)=>({...l, horses:trimmed[i]}));
         return json({
@@ -397,7 +420,7 @@ export default {
           disclaimer: "TJK resmi programı temel alındı; tarih/şehir eşleşmesi doğrulanan açık kaynak yorumları karşılaştırıldı. Tahmin garantisi değildir.",
           source: "TJK + bağımsız araştırma", sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
           date: isoDate, venue: venue.name, legs: finalLegs,
-          combinations: trimmed.reduce((n,h)=>n*h.length,1), unitCost: 1,
+          combinations, unitCost, totalCost: combinations * unitCost,
           budget: body.budget,
         });
       } catch (error) {
