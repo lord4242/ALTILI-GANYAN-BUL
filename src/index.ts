@@ -37,6 +37,53 @@ function dateToTjk(value: string): string | null {
   return day + "/" + month + "/" + year;
 }
 
+function getIstanbulClockMinutes(): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date());
+  const hour = Number(parts.find(part => part.type === "hour")?.value ?? "0");
+  const minute = Number(parts.find(part => part.type === "minute")?.value ?? "0");
+  return hour * 60 + minute;
+}
+
+function raceTimeMinutes(value: string | null): number | null {
+  if (!value) return null;
+  const match = value.match(/(?:^|\D)([01]?\d|2[0-3])[:.]([0-5]\d)(?:\D|$)/);
+  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
+  hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number;
+}> {
+  try {
+    const response = await fetch(venue.url, {
+      headers: {
+        Accept: "text/html,application/xhtml+xml",
+        "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
+        "Accept-Language": "tr-TR,tr;q=0.9",
+        Referer: "https://www.tjk.org/",
+      },
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!response.ok) throw new Error("TJK " + response.status);
+    const races = parseRaceProgram(await response.text());
+    const clock = getIstanbulClockMinutes();
+    const upcoming = races
+      .map(race => ({ race, minutes: raceTimeMinutes(race.time) }))
+      .filter(item => item.minutes !== null && item.minutes >= clock)
+      .sort((a, b) => a.minutes! - b.minutes!);
+    return {
+      ...venue,
+      hasUpcomingRaces: upcoming.length > 0,
+      nextRaceTime: upcoming[0]?.race.time ?? null,
+      upcomingRaceCount: upcoming.length,
+    };
+  } catch {
+    // Unknown status stays visible after meetings with verified upcoming races.
+    return { ...venue, hasUpcomingRaces: false, nextRaceTime: null, upcomingRaceCount: 0 };
+  }
+}
+
 async function getTjkVenues(date: string): Promise<Venue[]> {
   // TJK publishes the same official daily programme through several
   // first-party page sections. Try those official pages in sequence because
@@ -320,7 +367,7 @@ function parseRaceProgram(html: string): Race[] {
     if (!runners.length) continue;
     races.push({
       number, title: config || ("Koşu " + number),
-      time: heading.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null,
+      time: heading.match(/\b(?:[01]?\d|2[0-3])[:.]\d{2}\b/)?.[0] ?? config.match(/\b(?:[01]?\d|2[0-3])[:.]\d{2}\b/)?.[0] ?? null,
       distance: config.match(/\b\d{3,4}\s*m\b/i)?.[0] ?? null,
       surface: /çim/i.test(config) ? "Çim" : /kum/i.test(config) ? "Kum" : null,
       sixliStart, sixliNumber, runners
@@ -662,6 +709,18 @@ export default {
         const venues = await getTjkVenues(tjkDate);
         const requestedId = url.searchParams.get("venueId");
         let selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
+        if (!requestedId) {
+          // Put venues with verified future race times first; keep unknown
+          // schedules visible rather than incorrectly marking them completed.
+          const statuses = await Promise.all(venues.map(venue => getVenueRaceStatus(venue)));
+          selected = statuses.sort((a, b) => {
+            if (a.hasUpcomingRaces !== b.hasUpcomingRaces) return a.hasUpcomingRaces ? -1 : 1;
+            if (a.nextRaceTime && b.nextRaceTime) return a.nextRaceTime.localeCompare(b.nextRaceTime);
+            if (a.nextRaceTime) return -1;
+            if (b.nextRaceTime) return 1;
+            return a.name.localeCompare(b.name, "tr");
+          });
+        }
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
         let races: Race[] = [];
         if (requestedId) {
