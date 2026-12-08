@@ -353,11 +353,23 @@ class _CouponPageState extends State<CouponPage> {
       final rawPools = data['sixliPools'] as List<dynamic>? ?? <dynamic>[];
       final pools = rawPools.map((e) => Map<String, dynamic>.from(e as Map)).toList();
       final selectedPool = pools.cast<Map<String, dynamic>?>().firstWhere(
-        (p) => p?['sixliNumber'] == selectedSixliNumber, orElse: () => pools.isEmpty ? null : pools.first);
+        (p) => p?['sixliNumber'] == selectedSixliNumber,
+        orElse: () => null,
+      );
       final rows = selectedPool == null ? <Map<String, dynamic>>[] :
         (selectedPool['races'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (rows.length != 6) {
-        throw Exception('TJK 6\'lı ganyanın başlangıç koşusunu doğrulayamadı; yanlış ayaklar gösterilmedi.');
+        if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
+        setState(() {
+          raceRows = <Map<String, dynamic>>[];
+          sixliPools = pools;
+          loadingRaces = false;
+          racesMessage = selectedPool == null
+              ? 'Bu hipodromda ' + selectedSixliNumber.toString() + '. altılı programı yok'
+              : 'Altılı programı eksik; yanlış ayaklar gösterilmedi';
+          _clearActiveSelections();
+        });
+        return;
       }
       if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
       setState(() {
