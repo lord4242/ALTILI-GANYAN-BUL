@@ -232,6 +232,20 @@ function scoreRunner(runner: Runner): number {
   }
   return Math.round(score * 100) / 100;
 }
+function buildFallbackPick(race: Race): AiPick | null {
+  // Gemini yanıt vermezse yalnızca TJK'dan gelen sayısal/form verisi bulunan
+  // atlarla şeffaf bir yedek seçim üret. Verisi olmayan atı rastgele seçme.
+  const ranked = race.runners
+    .map(runner => ({ runner, score: scoreRunner(runner) }))
+    .filter(item => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+  if (ranked.length === 0) return null;
+  return {
+    raceNumber: race.number,
+    horseNumbers: ranked.slice(0, Math.min(2, ranked.length)).map(item => item.runner.number),
+    reason: "Gemini bu ayak için geçerli seçim veremedi. Yedek seçim, TJK programında bulunan AGF, handikap, oran ve form verilerinin puanlanmasıyla oluşturuldu; eksik veriler varsayılmadı."
+  };
+}
 
 type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string };
 type ResearchSource = { id: string; name: string; url: string; role: string };
@@ -537,10 +551,28 @@ export default {
         let aiError: string | null = null;
         try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, research.context); }
         catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
-        if (!aiPicks || targetRaces.some(r => !aiPicks!.some(p => p.raceNumber === r.number)))
-          return json({ ok: false, error: "AI_ANALYSIS_INCOMPLETE", aiError, sources: research.results, message: "Gemini altı ayağın tamamı için doğrulanmış seçim üretemedi. Rastgele veya eksik kupon gösterilmedi." }, 503);
+        const aiPickMap = new Map((aiPicks ?? []).map(pick => [pick.raceNumber, pick]));
+        const finalPicks = targetRaces.map(race =>
+          aiPickMap.get(race.number) ?? buildFallbackPick(race)
+        );
+        if (finalPicks.some(pick => pick === null)) {
+          return json({
+            ok: false, error: "ANALYSIS_DATA_INSUFFICIENT", aiError,
+            missingRaces: targetRaces.filter((race, index) => finalPicks[index] === null).map(race => race.number),
+            sources: research.results,
+            message: "Gemini bazı ayaklarda seçim üretemedi ve TJK verilerinde güvenilir puanlama için yeterli form/AGF/handikap/oran bilgisi bulunamadı. Eksik ayaklar rastgele doldurulmadı."
+          }, 503);
+        }
+        const completePicks = finalPicks as AiPick[];
+        const aiLegCount = targetRaces.filter(race => aiPickMap.has(race.number)).length;
+        const fallbackLegCount = targetRaces.length - aiLegCount;
+        if (fallbackLegCount > 0 && !aiError) {
+          aiError = env.GEMINI_API_KEY
+            ? "Gemini altı ayağın tamamına geçerli seçim vermedi; eksik ayaklar yalnızca mevcut TJK verileriyle puanlandı."
+            : "GEMINI_API_KEY tanımlı değil; seçimler yalnızca mevcut TJK verileriyle puanlandı.";
+        }
         const legs = targetRaces.map(race => {
-          const aiPick = aiPicks!.find(p => p.raceNumber === race.number)!;
+          const aiPick = completePicks.find(p => p.raceNumber === race.number)!;
           const chosen = race.runners.filter(h => aiPick.horseNumbers.includes(h.number)).sort((a, b) => scoreRunner(b) - scoreRunner(a));
           return { raceNumber: race.number, reason: aiPick.reason,
             horses: chosen.map(h => ({ number:h.number, name:h.name, score:scoreRunner(h), agf:h.agf, odds:h.odds, recentForm:h.recentForm })) };
@@ -565,8 +597,8 @@ export default {
         }
         const finalLegs = legs.map((l,i)=>({...l, horses:trimmed[i]}));
         return json({
-          ok: true, generated: true, method: aiPicks ? "ai_with_validated_tjk_data" : "transparent_form_agf_handicap_odds_score",
-          aiUsed: Boolean(aiPicks), aiError,
+          ok: true, generated: true, method: fallbackLegCount === 0 ? "ai_with_validated_tjk_data" : aiLegCount > 0 ? "gemini_plus_score_fallback" : "transparent_form_agf_handicap_odds_score",
+          aiUsed: aiLegCount > 0, aiLegCount, fallbackLegCount, aiError,
           disclaimer: research.results.some(r => r.status === "read")
             ? "TJK resmi programı esas alındı; yalnızca aynı tarih, hipodrom ve en az iki at adı eşleşen açık kaynak içerikleri karşılaştırıldı. Tahmin garantisi değildir."
             : "TJK resmi programı ve Gemini analizi kullanıldı; altı harici kaynaktan hiçbiri aynı tarih, hipodrom ve at adlarıyla doğrulanamadı. Tahmin garantisi değildir.",
