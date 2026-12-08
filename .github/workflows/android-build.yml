@@ -43,8 +43,7 @@ jobs:
       - name: Analyze
         working-directory: app
         run: flutter analyze --no-fatal-infos
-      - name: Live TJK and Gemini integration test (diagnostic)
-        continue-on-error: true
+      - name: Verify public Worker and live TJK data (required)
         run: |
           python3 - <<'PY'
           import datetime, json, urllib.request, urllib.error
@@ -55,23 +54,37 @@ jobs:
               req = urllib.request.Request(url, data=data, headers={"Content-Type":"application/json","Accept":"application/json"})
               with urllib.request.urlopen(req, timeout=50) as res:
                   return json.loads(res.read().decode())
-          try:
-              program = call(base + "/api/races?date=" + date)
-              venues = program.get("venues") or []
-              print("TJK program:", "OK", "venue_count=", len(venues), "date=", date)
-              if not venues:
-                  raise RuntimeError("TJK returned no venues: " + str(program.get("message") or program.get("error")))
-              result = call(base + "/coupon", {"date":date,"venueId":venues[0]["id"],"budget":1000})
-              legs = result.get("legs") or []
-              print("Coupon endpoint:", "OK" if result.get("ok") else "FAILED")
-              print("Gemini used:", result.get("aiUsed"), "| legs:", len(legs), "| venue:", result.get("venue") or venues[0].get("name"))
-              if not result.get("ok") or result.get("aiUsed") is not True or len(legs) != 6:
-                  print("Diagnostic:", result.get("error"), result.get("aiError"), result.get("message"))
-                  raise RuntimeError("Live TJK/Gemini integration test did not pass.")
-              print("LIVE TJK + GEMINI TEST PASSED")
-          except Exception as exc:
-              print("LIVE TJK + GEMINI TEST FAILED:", str(exc))
-              raise
+          def call(url, payload=None):
+              data = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(url, data=data, headers={"Content-Type":"application/json","Accept":"application/json","User-Agent":"Mozilla/5.0 AltiliGanyanBul-HealthCheck"})
+              try:
+                  with urllib.request.urlopen(req, timeout=50) as res:
+                      raw = res.read().decode(errors="replace")
+                      print("HTTP", res.status, url, "| server=", res.headers.get("server"), "| cf-ray=", res.headers.get("cf-ray"))
+                      return json.loads(raw)
+              except urllib.error.HTTPError as exc:
+                  print("HTTP ERROR", exc.code, url)
+                  print("Response headers:", dict(exc.headers))
+                  print("Response body:", exc.read().decode(errors="replace")[:1500])
+                  raise
+          print("Checking Worker health...")
+          health = call(base + "/health")
+          if not health.get("ok"):
+              raise RuntimeError("Worker health endpoint did not return ok=true")
+          print("Worker health: OK")
+          print("Checking live TJK programme...")
+          program = call(base + "/api/races?date=" + date)
+          venues = program.get("venues") or []
+          print("TJK program:", "OK", "venue_count=", len(venues), "date=", date)
+          if not venues:
+              raise RuntimeError("TJK returned no venues: " + str(program.get("message") or program.get("error")))
+          result = call(base + "/coupon", {"date":date,"venueId":venues[0]["id"],"budget":1000})
+          legs = result.get("legs") or []
+          print("Coupon endpoint:", "OK" if result.get("ok") else "FAILED")
+          print("Gemini used:", result.get("aiUsed"), "| legs:", len(legs), "| venue:", result.get("venue") or venues[0].get("name"))
+          if not result.get("ok") or result.get("aiUsed") is not True or len(legs) != 6:
+              raise RuntimeError("Live TJK/Gemini test failed: " + str(result.get("error")) + " " + str(result.get("aiError")) + " " + str(result.get("message")))
+          print("LIVE TJK + GEMINI TEST PASSED")
           PY
       - name: Build APK
         working-directory: app
