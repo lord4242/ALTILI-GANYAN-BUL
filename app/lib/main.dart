@@ -93,6 +93,8 @@ class _CouponPageState extends State<CouponPage> {
 
   List<Map<String, dynamic>> venues = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> raceRows = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> sixliPools = <Map<String, dynamic>>[];
+  int selectedSixliNumber = 1;
   String? selectedVenueId;
   bool loadingVenues = false;
   bool loadingRaces = false;
@@ -161,6 +163,8 @@ class _CouponPageState extends State<CouponPage> {
         venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programı bulunamadı' : '${venues.length} TJK yarış merkezi';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
+        sixliPools = <Map<String, dynamic>>[];
+        selectedSixliNumber = 1;
         for (final leg in selections) { leg.clear(); }
       });
       if (selectedVenueId != null) await _loadSelectedRaces();
@@ -190,15 +194,20 @@ class _CouponPageState extends State<CouponPage> {
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
       }
-      final sixliRows = data['sixliRaces'] as List<dynamic>? ?? <dynamic>[];
-      final rows = sixliRows
-          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final rawPools = data['sixliPools'] as List<dynamic>? ?? <dynamic>[];
+      final pools = rawPools.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      final selectedPool = pools.cast<Map<String, dynamic>?>().firstWhere(
+        (p) => p?['sixliNumber'] == selectedSixliNumber, orElse: () => pools.isEmpty ? null : pools.first);
+      final rows = selectedPool == null ? <Map<String, dynamic>>[] :
+        (selectedPool['races'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (rows.length != 6) {
         throw Exception('TJK 6\'lı ganyanın başlangıç koşusunu doğrulayamadı; yanlış ayaklar gösterilmedi.');
       }
       if (!mounted) return;
       setState(() {
         raceRows = rows;
+        sixliPools = pools;
+        if (selectedPool != null) selectedSixliNumber = (selectedPool['sixliNumber'] as num).toInt();
         for (final leg in selections) { leg.clear(); }
         racesMessage = rows.isEmpty
             ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
@@ -295,7 +304,7 @@ class _CouponPageState extends State<CouponPage> {
       final response = await http.post(
         Uri.parse('$apiBaseUrl/coupon'),
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'date': _isoDate(raceDate), 'budget': budget}),
+        body: jsonEncode({'date': _isoDate(raceDate), 'budget': budget, 'sixliNumber': selectedSixliNumber}),
       ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
@@ -339,6 +348,8 @@ class _CouponPageState extends State<CouponPage> {
               const SizedBox(height: 8),
               _raceSelector(),
               const SizedBox(height: 10),
+              if (sixliPools.length > 1) _sixliSelector(),
+              if (sixliPools.length > 1) const SizedBox(height: 8),
               _budgetRow(),
               const SizedBox(height: 10),
               _couponCard(),
@@ -535,6 +546,40 @@ class _CouponPageState extends State<CouponPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _sixliSelector() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: gold, width: 1)),
+      child: Row(children: <Widget>[
+        const Text('Altılı:', style: TextStyle(fontWeight: FontWeight.w800, color: gold)),
+        const SizedBox(width: 10),
+        Expanded(child: DropdownButtonHideUnderline(
+          child: DropdownButton<int>(
+            value: selectedSixliNumber,
+            isExpanded: true,
+            dropdownColor: panelLight,
+            items: sixliPools.map((pool) {
+              final n = (pool['sixliNumber'] as num).toInt();
+              return DropdownMenuItem<int>(value: n,
+                child: Text('$n. Altılı • ${pool['startRace']}. koşu - ${pool['endRace']}. koşu'));
+            }).toList(),
+            onChanged: (value) {
+              if (value == null) return;
+              setState(() {
+                selectedSixliNumber = value;
+                final pool = sixliPools.firstWhere((p) => p['sixliNumber'] == value);
+                raceRows = (pool['races'] as List<dynamic>)
+                  .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+                for (final leg in selections) { leg.clear(); }
+              });
+            },
+          ),
+        )),
+      ]),
     );
   }
 
