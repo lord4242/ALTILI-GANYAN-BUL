@@ -1,3 +1,4 @@
+import { extractTextItems } from "unpdf";
 export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
 
 const corsHeaders = {
@@ -318,6 +319,80 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
   }
   return validated.length ? validated : null;
 }
+async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
+  if (!venue.programPdfUrl) return [];
+  const original = venue.programPdfUrl;
+  const candidates = [
+    original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
+    original.replace(/\.pdf$/i, "-TR.pdf"),
+    original,
+  ].filter((value, index, all) => all.indexOf(value) === index);
+  for (const pdfUrl of candidates) {
+    try {
+      const response = await fetch(pdfUrl, {
+        headers: { Accept: "application/pdf", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
+        signal: AbortSignal.timeout(18000),
+      });
+      if (!response.ok) continue;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length < 1000 || bytes[0] !== 0x25) continue;
+      const { items } = await extractTextItems(bytes);
+      const lines: string[] = [];
+      for (const page of items) {
+        const groups: { y: number; parts: { x: number; text: string }[] }[] = [];
+        for (const item of page) {
+          const value = String(item.str || "").trim();
+          if (!value) continue;
+          let group = groups.find(g => Math.abs(g.y - item.y) < 2);
+          if (!group) { group = { y: item.y, parts: [] }; groups.push(group); }
+          group.parts.push({ x: item.x, text: value });
+        }
+        groups.sort((a, b) => b.y - a.y);
+        for (const group of groups) {
+          group.parts.sort((a, b) => a.x - b.x);
+          const line = group.parts.map(p => p.text).join(" ").replace(/\s+/g, " ").trim();
+          if (line) lines.push(line);
+        }
+      }
+      const races: Race[] = [];
+      let current: Race | null = null;
+      const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
+      for (const line of lines) {
+        const heading = line.match(/(?:^|\s)(\d{1,2})\s*\.?\s*Koşu\b/i);
+        if (heading) {
+          if (current && current.runners.length) races.push(current);
+          const n = Number(heading[1]);
+          current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, runners: [] };
+          if (/1\.\s*Altılı/.test(line) && /1\.\s*Ayak/.test(line)) current.sixliStart = true;
+          continue;
+        }
+        if (!current) continue;
+        if (!current.sixliStart && /1\.\s*Altılı/.test(line) && /1\.\s*Ayak/.test(line)) current.sixliStart = true;
+        const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
+        if (!row) continue;
+        const number = Number(row[1]);
+        if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
+        const words = row[2].trim().split(/\s+/);
+        let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}[yYaA]/.test(word)));
+        if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
+        if (boundary < 1) continue;
+        const name = words.slice(0, boundary).join(" ").replace(/[|·]+$/g, "").trim();
+        if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
+        const tail = words.slice(boundary).join(" ");
+        const weightMatch = tail.match(/\b(\d{2}(?:[,.]\d)?)\b/);
+        current.runners.push({
+          number, name, jockey: null,
+          weight: weightMatch?.[1]?.replace(",", ".") ?? null,
+          draw: null, recentForm: null, handicap: null, agf: null, odds: null, raw: [line],
+        });
+      }
+      if (current && current.runners.length) races.push(current);
+      const valid = races.filter(r => r.runners.length > 0);
+      if (valid.length) return valid.sort((a, b) => a.number - b.number);
+    } catch { /* Try the next official TJK PDF variant. */ }
+  }
+  return [];
+}
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   try {
     const response = await fetch(venue.url, {
@@ -374,6 +449,7 @@ export default {
               signal: AbortSignal.timeout(15000),
             });
             if (programResponse.ok) races = parseRaceProgram(await programResponse.text());
+            if (races.length === 0) races = await fetchAndParseTjkPdf(selected[0]);
           } catch { /* Structured data remains unavailable if TJK cannot be read. */ }
         }
         return json({
@@ -408,7 +484,8 @@ export default {
           signal: AbortSignal.timeout(18000),
         });
         if (!response.ok) return json({ ok: false, error: "TJK_PROGRAM_FETCH_FAILED", message: "TJK program sayfası okunamadı." }, 503);
-        const races = parseRaceProgram(await response.text());
+        let races = parseRaceProgram(await response.text());
+        if (races.length === 0) races = await fetchAndParseTjkPdf(await enrichVenueProgram(venue));
         if (races.length < 6 || races.some(r => r.runners.length === 0))
           return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
         const sixliStartIndex = races.findIndex(r => r.sixliStart);
