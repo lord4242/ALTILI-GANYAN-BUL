@@ -112,7 +112,7 @@ function parseRaceProgram(html: string): Race[] {
       .find(t => /\b\d{1,2}\s*\.?\s*koşu\b/i.test(t));
     const numberMatch = raceHeading?.match(/(\d{1,2})\s*\.?\s*koşu/i);
     const raceNumber = numberMatch ? Number(numberMatch[1]) : races.length + 1;
-    const sixliStart = /6.{0,3}lı\\s*ganyan[\\s\\S]{0,100}?bu\\s*koşudan\\s*başlar/i.test(decode(before));
+    const sixliStart = /6.{0,3}lı\s*ganyan[\s\S]{0,100}?bu\s*koşudan\s*başlar/i.test(decode(before));
     const rows = [...tableMatch[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
       .map(row => [...row[1].matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(m => decode(m[1])));
     if (rows.length < 2) continue;
@@ -200,12 +200,12 @@ const RESEARCH_SOURCES: ResearchSource[] = [
   { id: "simitci_altili", name: "Simitci Altılı", url: "https://simitcialtili.com/", role: "yayınlanmış AI kuponları ve yorumlar" },
 ];
 function htmlToResearchText(html: string): string {
-  return html.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, " ")
-    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, " ")
-    .replace(/<noscript\\b[\\s\\S]*?<\\/noscript>/gi, " ")
+  return html.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, " ")
     .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
     .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/\\s+/g, " ").trim();
+    .replace(/\s+/g, " ").trim();
 }
 async function fetchResearchSources(date: string, venue: string): Promise<{ results: ResearchResult[]; context: string }> {
   const [year, month, day] = date.split("-");
