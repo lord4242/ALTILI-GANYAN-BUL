@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
@@ -117,11 +119,52 @@ class _CouponPageState extends State<CouponPage> {
   String _poolKey({int? sixliNumber}) =>
       '${_isoDate(raceDate)}|${selectedVenueId ?? ''}|${sixliNumber ?? selectedSixliNumber}';
 
+  static const String _savedCouponsStorageKey = 'saved_sixli_coupons_v1';
+
+  Future<void> _restoreSavedCoupons() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_savedCouponsStorageKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final coupons = decoded['coupons'] as Map<String, dynamic>? ?? <String, dynamic>{};
+      for (final entry in coupons.entries) {
+        final legs = entry.value as List<dynamic>;
+        if (legs.length != 6) continue;
+        _savedSelectionsByPool[entry.key] = legs
+            .map((dynamic leg) => (leg as List<dynamic>)
+                .map((dynamic number) => (number as num).toInt())
+                .toSet())
+            .toList();
+      }
+      _readyPoolKeys
+        ..clear()
+        ..addAll((decoded['ready'] as List<dynamic>? ?? <dynamic>[])
+            .map((dynamic key) => key.toString()));
+    } catch (_) {
+      // A damaged old preference must not prevent the live TJK programme loading.
+    }
+  }
+
+  Future<void> _persistSavedCoupons() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_savedCouponsStorageKey, jsonEncode({
+        'coupons': _savedSelectionsByPool.map((key, legs) =>
+            MapEntry(key, legs.map((leg) => leg.toList()..sort()).toList())),
+        'ready': _readyPoolKeys.toList(),
+      }));
+    } catch (_) {
+      // Keep the current session usable if local storage is temporarily unavailable.
+    }
+  }
+
   void _saveActiveSelections() {
     _savedSelectionsByPool[_poolKey()] =
         selections.map((leg) => Set<int>.from(leg)).toList();
     if (couponReady) _readyPoolKeys.add(_poolKey());
     else _readyPoolKeys.remove(_poolKey());
+    unawaited(_persistSavedCoupons());
   }
 
   void _restoreSelections(int sixliNumber) {
@@ -179,7 +222,13 @@ class _CouponPageState extends State<CouponPage> {
   void initState() {
     super.initState();
     _checkProvider();
-    _loadVenues();
+    _initializeApp();
+  }
+
+  Future<void> _initializeApp() async {
+    await _restoreSavedCoupons();
+    if (!mounted) return;
+    await _loadVenues();
   }
 
   String _isoDate(DateTime value) =>
@@ -389,6 +438,7 @@ class _CouponPageState extends State<CouponPage> {
       _savedSelectionsByPool[requestedPoolKey] =
           generatedSelections.map((leg) => Set<int>.from(leg)).toList();
       _readyPoolKeys.add(requestedPoolKey);
+      await _persistSavedCoupons();
       if (mounted) {
         setState(() {
           if (_poolKey() == requestedPoolKey) {
