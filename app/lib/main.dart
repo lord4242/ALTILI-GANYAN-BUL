@@ -146,17 +146,29 @@ class _CouponPageState extends State<CouponPage> {
     }
   }
 
-  Future<void> _persistSavedCoupons() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_savedCouponsStorageKey, jsonEncode({
-        'coupons': _savedSelectionsByPool.map((key, legs) =>
-            MapEntry(key, legs.map((leg) => leg.toList()..sort()).toList())),
-        'ready': _readyPoolKeys.toList(),
-      }));
-    } catch (_) {
-      // Keep the current session usable if local storage is temporarily unavailable.
-    }
+  // Serialize preference writes. Rapidly switching between the 1st and 2nd
+  // sixli can otherwise let an older asynchronous write finish last and
+  // overwrite the newest saved coupon snapshot.
+  Future<void> _couponPersistenceQueue = Future<void>.value();
+
+  Future<void> _persistSavedCoupons() {
+    final String snapshot = jsonEncode({
+      'coupons': _savedSelectionsByPool.map((key, legs) =>
+          MapEntry(key, legs.map((leg) => leg.toList()..sort()).toList())),
+      'ready': _readyPoolKeys.toList()..sort(),
+    });
+
+    _couponPersistenceQueue = _couponPersistenceQueue
+        .catchError((Object _) {})
+        .then((_) async {
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_savedCouponsStorageKey, snapshot);
+          } catch (_) {
+            // Keep the current session usable if local storage is temporarily unavailable.
+          }
+        });
+    return _couponPersistenceQueue;
   }
 
   void _saveActiveSelections() {
