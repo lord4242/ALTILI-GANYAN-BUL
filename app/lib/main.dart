@@ -108,6 +108,38 @@ class _CouponPageState extends State<CouponPage> {
   List<Map<String, dynamic>> sixliPools = <Map<String, dynamic>>[];
   int selectedSixliNumber = 1;
   String? selectedVenueId;
+  // Keep each sixli's selections independently. Switching between the 1st
+  // and 2nd sixli must never erase the coupon already prepared for the other.
+  final Map<String, List<Set<int>>> _savedSelectionsByPool = <String, List<Set<int>>>{};
+  final Set<String> _readyPoolKeys = <String>{};
+  int _couponRequestId = 0;
+
+  String _poolKey({int? sixliNumber}) =>
+      '${_isoDate(raceDate)}|${selectedVenueId ?? ''}|${sixliNumber ?? selectedSixliNumber}';
+
+  void _saveActiveSelections() {
+    _savedSelectionsByPool[_poolKey()] =
+        selections.map((leg) => Set<int>.from(leg)).toList();
+    if (couponReady) _readyPoolKeys.add(_poolKey());
+    else _readyPoolKeys.remove(_poolKey());
+  }
+
+  void _restoreSelections(int sixliNumber) {
+    final saved = _savedSelectionsByPool[_poolKey(sixliNumber: sixliNumber)];
+    for (var i = 0; i < 6; i++) {
+      selections[i]
+        ..clear()
+        ..addAll(saved != null && i < saved.length ? saved[i] : <int>{});
+    }
+    couponReady = _readyPoolKeys.contains(_poolKey(sixliNumber: sixliNumber));
+  }
+
+  void _clearActiveSelections() {
+    for (final leg in selections) {
+      leg.clear();
+    }
+    couponReady = false;
+  }
   bool loadingVenues = false;
   bool loadingRaces = false;
   int _raceRequestId = 0;
@@ -178,7 +210,7 @@ class _CouponPageState extends State<CouponPage> {
         raceRows = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
         selectedSixliNumber = 1;
-        for (final leg in selections) { leg.clear(); }
+        _clearActiveSelections();
       });
       if (selectedVenueId != null) await _loadSelectedRaces();
     } catch (error) {
@@ -188,7 +220,7 @@ class _CouponPageState extends State<CouponPage> {
         selectedVenueId = null;
         raceRows = <Map<String, dynamic>>[];
         racesMessage = 'Koşu verisi alınamadı';
-        for (final leg in selections) { leg.clear(); }
+        _clearActiveSelections();
         venuesMessage = 'TJK programı alınamadı';
         loadingVenues = false;
       });
@@ -222,6 +254,7 @@ class _CouponPageState extends State<CouponPage> {
         raceRows = rows;
         sixliPools = pools;
         if (selectedPool != null) selectedSixliNumber = (selectedPool['sixliNumber'] as num).toInt();
+        _restoreSelections(selectedSixliNumber);
         racesMessage = rows.isEmpty
             ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
             : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
@@ -296,10 +329,10 @@ class _CouponPageState extends State<CouponPage> {
     );
     if (picked != null) {
       setState(() {
+        _saveActiveSelections();
         raceDate = picked;
         raceRows = <Map<String, dynamic>>[];
-        couponReady = false;
-        for (final leg in selections) { leg.clear(); }
+        _clearActiveSelections();
       });
       _loadVenues();
     }
@@ -311,37 +344,71 @@ class _CouponPageState extends State<CouponPage> {
   String get _nextRiskScenario => const <String>['safe', 'balanced', 'surprise'][_couponGenerationCount % 3];
 
   Future<void> generateCoupon() async {
+    if (generatingCoupon) return;
     if (budget <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçerli bir kupon bütçesi gir.')));
       return;
     }
     final String riskScenario = _nextRiskScenario;
+    final int requestId = ++_couponRequestId;
+    final String requestedPoolKey = _poolKey();
+    final int requestedSixliNumber = selectedSixliNumber;
+    final String requestedDate = _isoDate(raceDate);
+    final String? requestedVenueId = selectedVenueId;
+    _saveActiveSelections();
     setState(() { generatingCoupon = true; _couponGenerationCount++; });
     try {
       final response = await http.post(
         Uri.parse('$apiBaseUrl/coupon'),
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'date': _isoDate(raceDate), 'budget': budget, 'sixliNumber': selectedSixliNumber, 'scenario': riskScenario}),
+        body: jsonEncode({
+          'date': requestedDate,
+          'venueId': requestedVenueId,
+          'budget': budget,
+          'sixliNumber': requestedSixliNumber,
+          'scenario': riskScenario,
+        }),
       ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Gerçek yarış verisi çözümlenemedi.');
       }
       final List<dynamic> legs = data['legs'] as List<dynamic>;
-      setState(() {
-        couponReady = true;
-        for (var i = 0; i < 6; i++) {
-          final horses = (legs[i]['horses'] as List<dynamic>)
-              .map((dynamic h) => (h['number'] as num).toInt()).toSet();
-          selections[i]..clear()..addAll(horses);
-        }
-      });
+      if (legs.length != 6) {
+        throw Exception('Sunucu altı ayağın tamamını döndürmedi.');
+      }
+      final generatedSelections = legs.map((dynamic leg) {
+        final horses = leg['horses'] as List<dynamic>? ?? <dynamic>[];
+        return horses
+            .map((dynamic h) => (h['number'] as num).toInt())
+            .toSet();
+      }).toList();
+      if (generatedSelections.any((Set<int> horses) => horses.isEmpty)) {
+        throw Exception('Boş ayak içeren kupon kabul edilmedi.');
+      }
+      _savedSelectionsByPool[requestedPoolKey] =
+          generatedSelections.map((leg) => Set<int>.from(leg)).toList();
+      _readyPoolKeys.add(requestedPoolKey);
+      if (mounted) {
+        setState(() {
+          if (_poolKey() == requestedPoolKey) {
+            for (var i = 0; i < 6; i++) {
+              selections[i]
+                ..clear()
+                ..addAll(generatedSelections[i]);
+            }
+            couponReady = true;
+          }
+        });
+      }
     } catch (error) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(backgroundColor: panelLight, content: Text('Kupon oluşturulamadı: $error')),
       );
     } finally {
-      if (mounted) setState(() => generatingCoupon = false);
+      if (mounted && requestId == _couponRequestId) {
+        setState(() => generatingCoupon = false);
+      }
     }
   }
 
@@ -515,10 +582,10 @@ class _CouponPageState extends State<CouponPage> {
                   onChanged: (String? v) {
                     if (v != null) {
                       setState(() {
+                        _saveActiveSelections();
                         selectedVenueId = v;
                         raceRows = <Map<String, dynamic>>[];
-                        couponReady = false;
-                        for (final leg in selections) { leg.clear(); }
+                        _clearActiveSelections();
                       });
                       _loadSelectedRaces();
                     }
@@ -621,15 +688,13 @@ class _CouponPageState extends State<CouponPage> {
                 onChanged: (value) {
                   if (value == null) return;
                   setState(() {
+                    _saveActiveSelections();
                     selectedSixliNumber = value;
-                    couponReady = false;
                     final pool = sixliPools.firstWhere((p) => p['sixliNumber'] == value);
                     raceRows = (pool['races'] as List<dynamic>)
                         .map((e) => Map<String, dynamic>.from(e as Map))
                         .toList();
-                    for (final leg in selections) {
-                      leg.clear();
-                    }
+                    _restoreSelections(value);
                   });
                 },
               ),
