@@ -685,6 +685,91 @@ class _CouponPageState extends State<CouponPage> {
     );
   }
 
+  Future<void> _showVenuePicker() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: panel,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        side: BorderSide(color: borderCol),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * 0.62,
+          child: Column(
+            children: <Widget>[
+              const SizedBox(height: 10),
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white30,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(18, 16, 18, 12),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Hipodrom seç',
+                    style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ),
+              const Divider(height: 1, color: borderCol),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  itemCount: venues.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0x223C4A5E)),
+                  itemBuilder: (itemContext, index) {
+                    final venue = venues[index];
+                    final String id = venue['id'].toString();
+                    final bool available = venue['hasSixliProgram'] == true;
+                    final bool selected = id == selectedVenueId;
+                    return ListTile(
+                      dense: true,
+                      enabled: available,
+                      leading: Icon(
+                        selected ? Icons.check_circle : Icons.location_on_outlined,
+                        color: selected ? gold : (available ? Colors.white70 : Colors.white30),
+                        size: 20,
+                      ),
+                      title: Text(
+                        available ? venue['name'].toString() : venue['name'].toString() + ' • Altılı yok',
+                        style: TextStyle(
+                          color: available ? Colors.white : Colors.white38,
+                          fontSize: 14,
+                          fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                        ),
+                      ),
+                      onTap: available
+                          ? () {
+                              Navigator.of(sheetContext).pop();
+                              if (id == selectedVenueId) return;
+                              setState(() {
+                                _saveActiveSelections();
+                                selectedVenueId = id;
+                                raceRows = <Map<String, dynamic>>[];
+                                _clearActiveSelections();
+                                unawaited(_persistSavedCoupons());
+                              });
+                              _loadSelectedRaces();
+                            }
+                          : null,
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _raceSelector() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
@@ -705,52 +790,26 @@ class _CouponPageState extends State<CouponPage> {
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(color: borderCol),
               ),
-              child: DropdownButtonHideUnderline(
-                child: DropdownButton<String>(
-                  isExpanded: true,
-                  value: selectedVenueId,
-                  icon: const Icon(Icons.keyboard_arrow_down, size: 14, color: Colors.white70),
-                  dropdownColor: panelLight,
-                  items: venues
-                      .map(
-                        (Map<String, dynamic> venue) => DropdownMenuItem<String>(
-                          value: venue['id'].toString(),
-                          enabled: venue['hasSixliProgram'] == true,
-                          child: Row(
-                            children: <Widget>[
-                              const Icon(Icons.location_on_outlined, size: 12, color: Colors.white70),
-                              const SizedBox(width: 2),
-                              Expanded(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    venue['hasSixliProgram'] == true
-                                        ? venue['name'].toString()
-                                        : venue['name'].toString() + ' • Altılı yok',
-                                    maxLines: 1,
-                                    softWrap: false,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                      .toList(),
-                  onChanged: (String? v) {
-                    if (v != null) {
-                      setState(() {
-                        _saveActiveSelections();
-                        selectedVenueId = v;
-                        raceRows = <Map<String, dynamic>>[];
-                        _clearActiveSelections();
-                        unawaited(_persistSavedCoupons());
-                      });
-                      _loadSelectedRaces();
-                    }
-                  },
+              child: InkWell(
+                onTap: venues.isEmpty ? null : _showVenuePicker,
+                borderRadius: BorderRadius.circular(9),
+                child: Row(
+                  children: <Widget>[
+                    const Icon(Icons.location_on_outlined, size: 12, color: Colors.white70),
+                    const SizedBox(width: 3),
+                    Expanded(
+                      child: Text(
+                        venues.firstWhere(
+                          (venue) => venue['id'].toString() == selectedVenueId,
+                          orElse: () => <String, dynamic>{'name': 'Hipodrom seç'},
+                        )['name'].toString(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const Icon(Icons.keyboard_arrow_down, size: 14, color: Colors.white70),
+                  ],
                 ),
               ),
             ),
