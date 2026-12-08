@@ -60,14 +60,11 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   }
   if (html.length <= 1000) throw new Error(lastError);
   const found = new Map<string, Venue>();
-  // Exclude overseas racecourses found in the same TJK navigation.
+  // TJK'nin o gün yayımladığı tüm yarış merkezlerini dinamik al.
+  // Sabit il listesi kullanma: yeni/geri dönen Türkiye hipodromları kaybolmasın.
   const normalizeCity = (value: string) => value.toLocaleLowerCase("tr-TR")
     .replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g")
     .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").trim();
-  const allowedCities = new Set([
-    "adana", "ankara", "antalya", "bursa", "diyarbakir",
-    "elazig", "istanbul", "izmir", "kocaeli", "sanliurfa"
-  ]);
   const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/YarisSever\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
@@ -75,7 +72,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
       const target = new URL(href, "https://www.tjk.org");
       const name = target.searchParams.get("SehirAdi")?.trim();
       const id = target.searchParams.get("SehirId");
-      if (!name || !id || !allowedCities.has(normalizeCity(name))) continue;
+      if (!name || !id) continue;
       target.searchParams.set("Era", "today");
       target.searchParams.set("QueryParameter_Tarih", date);
       found.set(id, { name, id, url: target.toString() });
@@ -286,11 +283,15 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     }))
   }));
   const prompt = [
-    "Türk at yarışı verilerini analiz eden yardımcı olarak davran.",
-    "Yalnızca verilen yarış verilerini kullan; at, istatistik veya sonuç uydurma.",
-    "Önce TJK verisini esas al. Sonra tarih ve şehir eşleşmesi doğrulanmış kaynak yorumlarını karşılaştır; aynı görüşleri bağımsız kanıt gibi iki kez sayma.",
-    "Favori, form, jokey, kilo, handikap, AGF ve oranı birlikte tart. Mantıklı sürpriz adaylarını değerlendir; sırf farklı olsun diye zayıf at ekleme.",
-    "Altılı altı ayağın her biri için 1-6 at seç. Sadece TJK listesinde bulunan numaraları kullan. Kaynakta tarih/şehir eşleşmesi yoksa onu yok say.",
+    "Türkiye ve yurt dışı at yarışlarını analiz eden temkinli bir yarış analisti gibi davran.",
+    "TJK resmi programı atların ve koşu numaralarının tek doğruluk kaynağıdır; sadece listelenen at numaralarını seç.",
+    "Türkiye'deki yarış merkezleri sabit bir il listesiyle sınırlandırılmaz; o gün TJK'nin yayımladığı bütün merkez ve koşuları ayrı ayrı değerlendir.",
+    "Yurt dışı koşularında jokey, kilo, handikap, AGF, oran veya geçmiş performans eksik olabilir. Eksik alanı asla tahmin edip gerçekmiş gibi yazma; null veriyi sıfır puan sayma ve eksik veri nedeniyle atı otomatik eleme.",
+    "Yabancı yarışlarda önce TJK programında gerçekten bulunan at/koşu bilgilerini kullan. Doğrulanmış dış kaynakta aynı atın geçmiş performansı, pist/mesafe uyumu, ülke/hipodrom seviyesi ve jokey bilgisi varsa değerlendir; kaynak veya veri yoksa bunu bilinmiyor kabul et.",
+    "Yabancı yarışlarda veri azsa belirsizliği açıkça belirt; at adı benzerliğinden kimlik eşleştirmesi yapma, aynı at olduğu kesinleşmeden istatistik aktarma.",
+    "Favori dışında sürpriz adaylarını da araştır: form, sınıf, pist/mesafe uyumu, kilo, kulvar ve doğrulanmış jokey/at performansını tart. Sürpriz seçimi gerekçeli olsun; sırf farklı olsun diye zayıf at ekleme.",
+    "Dış kaynak yorumlarını yalnızca tarih, yarış merkezi/ülke ve at eşleşmesi doğrulanıyorsa kullan; aynı görüşü birden çok sitede görmek bağımsız kanıt değildir.",
+    "Altılı altı ayağın her biri için 1-6 at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
     'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}',
     JSON.stringify({ date, venue, officialTjkRaces: raceData, externalResearch: researchContext })
   ].join("\n\n");
