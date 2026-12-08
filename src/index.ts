@@ -17,6 +17,10 @@ const corsHeaders = {
 const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami";
 
 type Venue = { name: string; id: string; url: string; programPdfUrl?: string };
+function isDomesticVenue(name: string): boolean { return !/\\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i.test(name.trim()); }
+type RiskScenario = "safe" | "balanced" | "surprise";
+function normalizeScenario(value: unknown): RiskScenario { return value === "safe" || value === "surprise" ? value : "balanced"; }
+function scenarioScore(runner: Runner, scenario: RiskScenario): number { const base=scoreRunner(runner); const odds=runner.odds!==null&&runner.odds>0?Math.min(12,Math.log1p(runner.odds)*2.2):0; if(scenario==="safe")return base+(runner.agf??0)*0.08; if(scenario==="surprise")return base+odds-(runner.agf??0)*0.22; return base+odds*0.35-(runner.agf??0)*0.04; }
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2), {
@@ -435,7 +439,7 @@ async function fetchResearchSources(date: string, venue: string, races: Race[]):
     .map(r => "KAYNAK: " + r.name + "\n" + r.excerpt).join("\n\n").slice(0, 30000);
   return { results: results.map(({ excerpt, ...meta }) => meta), context };
 }
-async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string): Promise<AiPick[] | null> {
+async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string, scenario: RiskScenario): Promise<AiPick[] | null> {
   if (!env.GEMINI_API_KEY) return null;
   const model = getGeminiModel(env);
   const raceData = races.map((race) => ({
@@ -451,14 +455,15 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     "Türkiye ve yurt dışı at yarışlarını analiz eden temkinli bir yarış analisti gibi davran.",
     "TJK resmi programı atların ve koşu numaralarının tek doğruluk kaynağıdır; sadece listelenen at numaralarını seç.",
     "Türkiye'deki yarış merkezleri sabit bir il listesiyle sınırlandırılmaz; o gün TJK'nin yayımladığı bütün merkez ve koşuları ayrı ayrı değerlendir.",
-    "Yurt dışı koşularında jokey, kilo, handikap, AGF, oran veya geçmiş performans eksik olabilir. Eksik alanı asla tahmin edip gerçekmiş gibi yazma; null veriyi sıfır puan sayma ve eksik veri nedeniyle atı otomatik eleme.",
-    "Yabancı yarışlarda önce TJK programında gerçekten bulunan at/koşu bilgilerini kullan. Doğrulanmış dış kaynakta aynı atın geçmiş performansı, pist/mesafe uyumu, ülke/hipodrom seviyesi ve jokey bilgisi varsa değerlendir; kaynak veya veri yoksa bunu bilinmiyor kabul et.",
-    "Yabancı yarışlarda veri azsa belirsizliği açıkça belirt; at adı benzerliğinden kimlik eşleştirmesi yapma, aynı at olduğu kesinleşmeden istatistik aktarma.",
+    "Yabancı yarışlarda TEK veri kaynağın TJK resmi günlük programıdır. Harici tahmin sitesi veya başka veri kaynağı KULLANMA. TJK'da bulunmayan veriyi uydurma; eksik alanı bilinmiyor olarak bırak.",
+    "Yerli yarışlarda TJK + Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner ve TJK Bülten olmak üzere toplam yedi kaynağı karşılaştır. TJK at/koşu kimliğinin tek doğruluk kaynağıdır; erişilemeyen siteleri okunmuş gibi gösterme.",
+    "Yerli kaynaklarda ortak favorileri, ayrışan seçimleri, banker önerilerini ve sürprizleri ayır. Aynı içeriğin kopyalanması bağımsız teyit değildir.",
+    "Kupon risk stratejisi: safe güçlü favori/veri güveni; balanced favori-sürpriz dengesi; surprise gerekçeli yüksek oranlı alternatiflere daha fazla ağırlık. Sırf farklı olsun diye zayıf at seçme.",
     "Favori dışında sürpriz adaylarını da araştır: form, sınıf, pist/mesafe uyumu, kilo, kulvar ve doğrulanmış jokey/at performansını tart. Sürpriz seçimi gerekçeli olsun; sırf farklı olsun diye zayıf at ekleme.",
     "Dış kaynak yorumlarını yalnızca tarih, yarış merkezi/ülke ve at eşleşmesi doğrulanıyorsa kullan; aynı görüşü birden çok sitede görmek bağımsız kanıt değildir.",
     "Altılı altı ayağın her biri için 1-6 at seç. Bir ayakta tek bir at açık biçimde öne çıkıyorsa ve TJK verileri bunu güçlü şekilde destekliyorsa yalnızca o atı seç; sırf kuponu büyütmek için yanına at ekleme. Böyle bir tek at seçimini banker:true olarak işaretle. Tek atı ancak belirgin üstünlük ve yeterli veri varsa kullan; emin değilsen birden fazla at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
     'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1],"banker":true,"reason":"kısa gerekçe"}]}. Banker yalnızca gerçekten güçlü tek at varsa true olsun.',
-    JSON.stringify({ date, venue, officialTjkRaces: raceData, externalResearch: researchContext })
+    JSON.stringify({ date, venue, riskScenario: scenario, officialTjkRaces: raceData, externalResearch: researchContext })
   ].join("\n\n");
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
   const response = await fetch(endpoint, {
@@ -699,7 +704,7 @@ export default {
     if (path === "/coupon") {
       if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       try {
-        const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number };
+        const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number; scenario?: string };
         const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
         const tjkDate = dateToTjk(isoDate);
         if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
@@ -746,10 +751,13 @@ export default {
           }, 503);
         }
         const targetRaces = races.slice(sixliStartIndex, sixliStartIndex + 6);
-        const research = await fetchResearchSources(isoDate, venue.name, targetRaces);
+        const scenario = normalizeScenario(body.scenario);
+        const domestic = isDomesticVenue(venue.name);
+        // Foreign meetings must never call external prediction sites.
+        const research = domestic ? await fetchResearchSources(isoDate, venue.name, targetRaces) : { results: [] as ResearchResult[], context: "" };
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
-        try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, research.context); }
+        try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, research.context, scenario); }
         catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
         const aiPickMap = new Map((aiPicks ?? []).map(pick => [pick.raceNumber, pick]));
         const finalPicks = targetRaces.map(race =>
@@ -773,7 +781,7 @@ export default {
         }
         const legs = targetRaces.map(race => {
           const aiPick = completePicks.find(p => p.raceNumber === race.number)!;
-          const chosen = race.runners.filter(h => aiPick.horseNumbers.includes(h.number)).sort((a, b) => scoreRunner(b) - scoreRunner(a));
+          const chosen = race.runners.filter(h => aiPick.horseNumbers.includes(h.number)).sort((a, b) => scenarioScore(b, scenario) - scenarioScore(a, scenario));
           return { raceNumber: race.number, reason: aiPick.reason,
             horses: chosen.map(h => ({ number:h.number, name:h.name, score:scoreRunner(h), agf:h.agf, odds:h.odds, recentForm:h.recentForm })) };
         });
@@ -798,7 +806,7 @@ export default {
         const candidatePools = targetRaces.map((race, index) => {
           const selected = new Set(trimmed[index].map(h => h.number));
           return race.runners
-            .map(runner => ({ ...runner, score: scoreRunner(runner) }))
+            .map(runner => ({ ...runner, score: scenarioScore(runner, scenario) }))
             .filter(runner => !selected.has(runner.number) && runner.score > 0)
             .sort((a, b) => b.score - a.score);
         });
@@ -831,9 +839,7 @@ export default {
         return json({
           ok: true, generated: true, method: fallbackLegCount === 0 ? "ai_with_validated_tjk_data" : aiLegCount > 0 ? "gemini_plus_score_fallback" : "transparent_form_agf_handicap_odds_score",
           aiUsed: aiLegCount > 0, aiLegCount, fallbackLegCount, aiError,
-          disclaimer: research.results.some(r => r.status === "read")
-            ? "TJK resmi programı esas alındı; yalnızca aynı tarih, hipodrom ve en az iki at adı eşleşen açık kaynak içerikleri karşılaştırıldı. Tahmin garantisi değildir."
-            : "TJK resmi programı ve Gemini analizi kullanıldı; altı harici kaynaktan hiçbiri aynı tarih, hipodrom ve at adlarıyla doğrulanamadı. Tahmin garantisi değildir.",
+          disclaimer: !domestic ? "Yabancı yarış: yalnızca TJK resmi programı kullanıldı; harici tahmin sitesi çağrılmadı. Tahmin garantisi değildir." : research.results.some(r => r.status === "read") ? "Yerli yarış: TJK ve doğrulanabilen altı harici tahmin sitesi karşılaştırıldı. Tahmin garantisi değildir." : "Yerli yarış: TJK ve Gemini kullanıldı; altı harici sitenin hiçbiri eşleşen içerik sunamadı. Tahmin garantisi değildir.",
           source: research.results.some(r => r.status === "read") ? "TJK + doğrulanmış açık kaynaklar" : "TJK + Gemini",
           sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
           date: isoDate, venue: venue.name, sixliNumber: selectedSixliNumber,
