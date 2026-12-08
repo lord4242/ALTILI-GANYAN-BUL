@@ -259,19 +259,6 @@ class _CouponPageState extends State<CouponPage> {
     super.dispose();
   }
 
-  void toggleHorse(int leg, int horse) {
-    setState(() {
-      if (selections[leg].contains(horse)) {
-        selections[leg].remove(horse);
-      } else {
-        selections[leg].add(horse);
-        if (budget > 0 && combinations > budget) {
-          selections[leg].remove(horse);
-        }
-      }
-    });
-  }
-
   Future<void> pickDate() async {
     final DateTime now = DateTime.now();
     final DateTime? picked = await showDatePicker(
@@ -352,8 +339,6 @@ class _CouponPageState extends State<CouponPage> {
               _budgetRow(),
               const SizedBox(height: 10),
               _couponCard(),
-              const SizedBox(height: 10),
-              _notice(),
             ],
           ),
         ),
@@ -749,7 +734,7 @@ class _CouponPageState extends State<CouponPage> {
     final Color badgeColor = preset.isFavorite ? green : orange;
 
     return InkWell(
-      onTap: () => chooseHorses(index),
+      onTap: null,
       borderRadius: BorderRadius.circular(9),
       child: Container(
         margin: const EdgeInsets.only(bottom: 5),
@@ -861,81 +846,4 @@ class _CouponPageState extends State<CouponPage> {
     return 'En iyi ${odds.first}';
   }
 
-  Widget _notice() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-      decoration: BoxDecoration(
-        color: panel,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderCol, width: 1),
-      ),
-      child: const Row(
-        children: <Widget>[
-          Icon(Icons.info_outline, color: Colors.white70, size: 20),
-          SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              'Canlı yarış verisi ve doğrulanmış performans bilgisi gelmeden tahmin gösterilmez. Kupon önerileri kazanç garantisi vermez.',
-              style: TextStyle(fontSize: 10.5, color: Colors.white70, height: 1.3),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> chooseHorses(int leg) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: panel,
-      builder: (BuildContext sheetContext) => StatefulBuilder(
-        builder: (BuildContext context, StateSetter refreshSheet) => Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                '${leg + 1}. Ayak - At Seçimi',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: List<Widget>.generate(
-                  leg < raceRows.length
-                      ? (raceRows[leg]['runners'] as List<dynamic>? ?? <dynamic>[]).length
-                      : 0, (int i) {
-                  final runner = Map<String, dynamic>.from(
-                    (raceRows[leg]['runners'] as List<dynamic>)[i] as Map,
-                  );
-                  final int horse = (runner['number'] as num).toInt();
-                  final bool selected = selections[leg].contains(horse);
-                  return FilterChip(
-                    label: Text('${runner['number']}. ${runner['name'] ?? ''}'),
-                    selected: selected,
-                    selectedColor: gold,
-                    onSelected: (_) {
-                      toggleHorse(leg, horse);
-                      refreshSheet(() {});
-                    },
-                  );
-                }),
-              ),
-              const SizedBox(height: 14),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: gold, foregroundColor: Colors.black),
-                  onPressed: () => Navigator.pop(sheetContext),
-                  child: const Text('Tamam'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
