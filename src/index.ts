@@ -155,8 +155,10 @@ function parseRaceProgram(html: string): Race[] {
     if (headerIndex < 0) continue;
     const headers = rows[headerIndex].map(h => h.toLocaleLowerCase("tr-TR"));
     const findCol = (...patterns: RegExp[]) => headers.findIndex(h => patterns.some(p => p.test(h)));
-    const noCol = findCol(/^n$/, /^no\b/, /numara/);
-    const nameCol = findCol(/at\s*ismi/, /at\s*ad[ıi]/, /horse\s*name/);
+    // TJK daily and PDF-summary tables use different headers: "Sıra | At"
+    // or "No | At İsmi". Accept both layouts.
+    const noCol = findCol(/^n$/, /^no\b/, /numara/, /^sıra$/i, /^sira$/i);
+    const nameCol = findCol(/^at$/i, /at\s*ismi/, /at\s*ad[ıi]/, /horse\s*name/);
     const jockeyCol = findCol(/jokey/, /jockey/);
     const weightCol = findCol(/siklet/, /kilo/, /weight/);
     const drawCol = findCol(/^st$/, /start/, /kulvar/);
