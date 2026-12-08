@@ -162,7 +162,17 @@ type Runner = {
 };
 type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; sixliNumber?: number | null; runners: Runner[] };
 function getSixliNumber(value: string): number | null {
-  const match = value.match(/([12])\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i);
+  // TJK HTML and PDF layouts do not always keep "Bu koşudan başlar"
+  // on the same line as the sixli label. Normalize markup/entities and
+  // recognize the official "1./2. 6'lı Ganyan" label within the current race.
+  const normalized = value
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&#39;|&apos;|&#x27;|&rsquo;/gi, "'")
+    .replace(/&#x2019;/gi, "'")
+    .replace(/\s+/g, " ");
+  const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*6\s*['’`´]?\s*l[ıi]\s*ganyan\b/i);
   return match ? Number(match[1]) : null;
 }
 
@@ -217,7 +227,9 @@ function parseRaceProgramLegacy(html: string): Race[] {
     ).replace(/<script\b[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[\s\S]*?<\/style>/gi, " "));
     const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i;
-    const sixliNumber = getSixliNumber(headingText) ?? getSixliNumber(afterTableText);
+    // Only inspect the area after this race's table. The preceding window
+    // may contain the previous sixli's marker and falsely label this race.
+    const sixliNumber = getSixliNumber(afterTableText);
     const sixliStart = sixliNumber !== null;
 
     const rows = [...table.html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
