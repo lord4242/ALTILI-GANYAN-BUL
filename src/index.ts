@@ -376,13 +376,20 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
         let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}[yYaA]/.test(word)));
         if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
         if (boundary < 1) continue;
-        const name = words.slice(0, boundary).join(" ").replace(/[|·]+$/g, "").trim();
+        // TJK PDF satırlarında at adı, sahip/antrenör/jokey isimleri ve ekipman
+        // aynı metin satırına düşebiliyor. Baş harfli kişi adında at adını kes.
+        const nameParts = words.slice(0, boundary);
+        const personStart = nameParts.findIndex((word, i) =>
+          i > 0 && /^[A-ZÇĞİÖŞÜ]\\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
+        const name = (personStart > 0 ? nameParts.slice(0, personStart) : nameParts)
+          .join(" ").replace(/[|·]+$/g, "").trim();
         if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
         const tail = words.slice(boundary).join(" ");
-        const weightMatch = tail.match(/\b(\d{2}(?:[,.]\d)?)\b/);
+        // Yaş/ekipman numarası (1-3) kilo değildir; yalnızca makul siklet aralığı.
+        const weightMatch = line.match(/\\b(4[0-9]|5[0-9]|6[0-9])([,.]\\d)?\\b/);
         current.runners.push({
           number, name, jockey: null,
-          weight: weightMatch?.[1]?.replace(",", ".") ?? null,
+          weight: weightMatch ? (weightMatch[1] + (weightMatch[2] || "")).replace(",", ".") : null,
           draw: null, recentForm: null, handicap: null, agf: null, odds: null, raw: [line],
         });
       }
