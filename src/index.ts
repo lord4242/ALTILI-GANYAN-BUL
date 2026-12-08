@@ -228,6 +228,22 @@ function parseRaceProgramLegacy(html: string): Race[] {
   }
   return races.sort((a, b) => a.number - b.number);
 }
+function inspectTjkProgramHtml(html: string): Record<string, unknown> {
+  const classNames = [...html.matchAll(/class=["']([^"']*gunluk[^"']*)["']/gi)]
+    .slice(0, 30).map(m => m[1]);
+  const headings = [...html.matchAll(/<h[1-6]\\b[^>]*>([\\s\\S]*?)<\\/h[1-6]>/gi)]
+    .slice(0, 20).map(m => cleanCell(m[1]));
+  const tableClasses = [...html.matchAll(/<table\\b([^>]*)>/gi)]
+    .slice(0, 20).map(m => m[1].match(/class=["']([^"']*)["']/i)?.[1] || "(no class)");
+  return {
+    htmlLength: html.length,
+    tableCount: (html.match(/<table\\b/gi) || []).length,
+    tablesorterCount: (html.match(/tablesorter/gi) || []).length,
+    gunlukClassCount: (html.match(/gunluk-GunlukYarisProgrami-/gi) || []).length,
+    classNames, headings, tableClasses,
+    hasAtAdi: /AtAdi/i.test(html), hasSiraId: /SiraId/i.test(html),
+  };
+}
 function parseRaceProgram(html: string): Race[] {
   // TJK'nin güncel günlük programı header satırı olmayan tablesorter
   // tabloları ve hücrelerde gunluk-GunlukYarisProgrami-* sınıfları kullanır.
@@ -638,7 +654,7 @@ export default {
           if (pdfRaces.length > races.length || (pdfRaces.some(r => r.sixliStart) && !races.some(r => r.sixliStart))) races = pdfRaces;
         }
         if (races.length < 6 || races.some(r => r.runners.length === 0))
-          return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
+          return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi.", diagnostic: inspectTjkProgramHtml(await (await fetch(venue.url, { headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" }, signal: AbortSignal.timeout(12000) })).text()) }, 503);
         const sixliStartIndex = races.findIndex(r => r.sixliStart);
         if (sixliStartIndex < 0 || sixliStartIndex + 6 > races.length)
           return json({ ok: false, error: "SIXLI_START_NOT_FOUND", message: "TJK sayfasında 6'lı ganyanın başlangıç koşusu doğrulanamadı. Yanlış ayaklardan kupon yapılmadı." }, 503);
