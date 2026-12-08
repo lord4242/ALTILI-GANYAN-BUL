@@ -54,6 +54,7 @@ function raceTimeMinutes(value: string | null): number | null {
 
 async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number;
+  hasSixliProgram: boolean;
 }> {
   try {
     const response = await fetch(venue.url, {
@@ -72,15 +73,22 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       .map(race => ({ race, minutes: raceTimeMinutes(race.time) }))
       .filter(item => item.minutes !== null && item.minutes >= clock)
       .sort((a, b) => a.minutes! - b.minutes!);
+    const hasSixliProgram = [1, 2].some(number => {
+      const start = races.findIndex(race => race.sixliNumber === number);
+      return start >= 0 && start + 6 <= races.length &&
+        races.slice(start, start + 6).every(race => race.runners.length > 0);
+    });
     return {
       ...venue,
       hasUpcomingRaces: upcoming.length > 0,
       nextRaceTime: upcoming[0]?.race.time ?? null,
       upcomingRaceCount: upcoming.length,
+      hasSixliProgram,
     };
   } catch {
-    // Unknown status stays visible after meetings with verified upcoming races.
-    return { ...venue, hasUpcomingRaces: false, nextRaceTime: null, upcomingRaceCount: 0 };
+    // Unknown status stays visible after meetings with verified upcoming races,
+    // but is not presented as a verified sixli venue.
+    return { ...venue, hasUpcomingRaces: false, nextRaceTime: null, upcomingRaceCount: 0, hasSixliProgram: false };
   }
 }
 
@@ -712,18 +720,19 @@ export default {
         if (!requestedId) {
           // Put venues with verified future race times first; keep unknown
           // schedules visible rather than incorrectly marking them completed.
-          const statuses: (Venue & { hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number })[] = [];
+          const statuses: (Venue & { hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number; hasSixliProgram: boolean })[] = [];
           // Limit parallel TJK requests to avoid overwhelming the public site.
           for (let i = 0; i < venues.length; i += 4) {
             const batch = await Promise.all(venues.slice(i, i + 4).map(venue => getVenueRaceStatus(venue)));
             statuses.push(...batch);
           }
           selected = statuses.sort((a, b) => {
+            if (a.hasSixliProgram !== b.hasSixliProgram) return a.hasSixliProgram ? -1 : 1;
             if (a.hasUpcomingRaces !== b.hasUpcomingRaces) return a.hasUpcomingRaces ? -1 : 1;
             if (a.nextRaceTime && b.nextRaceTime) return a.nextRaceTime.localeCompare(b.nextRaceTime);
             if (a.nextRaceTime) return -1;
             if (b.nextRaceTime) return 1;
-            return a.name.localeCompare(b.name, "tr");
+            return 0;
           });
         }
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
