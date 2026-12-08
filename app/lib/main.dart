@@ -426,8 +426,22 @@ class _CouponPageState extends State<CouponPage> {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            Image.asset(kBannerRaceAsset, fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(color: panelDark)),
+            Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: <Color>[Color(0xFF050B12), Color(0xFF101D2B), Color(0xFF26384A)],
+                ),
+              ),
+              child: const Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: EdgeInsets.only(right: 4),
+                  child: Text('🏇', style: TextStyle(fontSize: 92)),
+                ),
+              ),
+            ),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -449,14 +463,10 @@ class _CouponPageState extends State<CouponPage> {
               bottom: 13,
               child: Row(
                 children: <Widget>[
-                  SizedBox(
+                  const SizedBox(
                     width: 57,
                     height: 76,
-                    child: _assetOrIcon(
-                      path: kLogoHorseAsset,
-                      fallbackIcon: Icons.pets,
-                      size: 57,
-                    ),
+                    child: Center(child: Text('🐎', style: TextStyle(fontSize: 48))),
                   ),
                   const SizedBox(width: 4),
                   const Column(
