@@ -309,9 +309,6 @@ class _CouponPageState extends State<CouponPage> {
           selections[i]..clear()..addAll(horses);
         }
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: panelLight, content: Text('Kupon hazır • ${data['combinations']} kombinasyon • ${data['aiUsed'] == true ? 'Yapay zekâ analizi' : 'İstatistiksel analiz'}')),
-      );
     } catch (error) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(backgroundColor: panelLight, content: Text('Kupon oluşturulamadı: $error')),
@@ -628,14 +625,26 @@ class _CouponPageState extends State<CouponPage> {
                     fit: BoxFit.scaleDown,
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: const <Widget>[
-                        Icon(Icons.auto_fix_high, color: Colors.black, size: 20),
-                        SizedBox(width: 6),
+                      children: <Widget>[
+                        if (generatingCoupon)
+                          const SizedBox(
+                            width: 19,
+                            height: 19,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2.5,
+                              valueColor: AlwaysStoppedAnimation<Color>(Colors.black),
+                            ),
+                          )
+                        else
+                          const Icon(Icons.auto_fix_high, color: Colors.black, size: 20),
+                        const SizedBox(width: 6),
                         Text(
-                          'Yapay Zekâ ile\nAltılı Kupon Oluştur',
+                          generatingCoupon
+                              ? 'Yapay Zekâ kuponu hazırlıyor...'
+                              : 'Yapay Zekâ ile\nAltılı Kupon Oluştur',
                           textAlign: TextAlign.center,
                           maxLines: 2,
-                          style: TextStyle(
+                          style: const TextStyle(
                             color: Colors.black,
                             fontWeight: FontWeight.w900,
                             fontSize: 13,
