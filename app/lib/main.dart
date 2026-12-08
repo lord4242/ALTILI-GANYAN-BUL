@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
