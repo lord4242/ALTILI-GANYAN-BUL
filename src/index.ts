@@ -231,13 +231,13 @@ function parseRaceProgramLegacy(html: string): Race[] {
 function inspectTjkProgramHtml(html: string): Record<string, unknown> {
   const classNames = [...html.matchAll(/class=["']([^"']*gunluk[^"']*)["']/gi)]
     .slice(0, 30).map(m => m[1]);
-  const headings = [...html.matchAll(/<h[1-6]\\b[^>]*>([\\s\\S]*?)<\\/h[1-6]>/gi)]
+  const headings = [...html.matchAll(/<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi)]
     .slice(0, 20).map(m => cleanCell(m[1]));
-  const tableClasses = [...html.matchAll(/<table\\b([^>]*)>/gi)]
+  const tableClasses = [...html.matchAll(/<table\b([^>]*)>/gi)]
     .slice(0, 20).map(m => m[1].match(/class=["']([^"']*)["']/i)?.[1] || "(no class)");
   return {
     htmlLength: html.length,
-    tableCount: (html.match(/<table\\b/gi) || []).length,
+    tableCount: (html.match(/<table\b/gi) || []).length,
     tablesorterCount: (html.match(/tablesorter/gi) || []).length,
     gunlukClassCount: (html.match(/gunluk-GunlukYarisProgrami-/gi) || []).length,
     classNames, headings, tableClasses,
