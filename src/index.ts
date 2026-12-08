@@ -237,12 +237,13 @@ function inspectTjkProgramHtml(html: string): Record<string, unknown> {
   const firstNumber = html.match(/<td\b([^>]*gunluk-GunlukYarisProgrami-SiraId[^>]*)>([\s\S]{0,200}?)<\/td>/i);
   const classSamples = [...new Set([...html.matchAll(/class=["']([^"']*gunluk-GunlukYarisProgrami-[^"']*)["']/gi)].map(m => m[1]))].slice(0, 18);
   const raceText = [...html.matchAll(/.{0,50}(?:[0-9]{1,2}\s*\.\s*Koşu|Koşu\s*[0-9]{1,2}).{0,90}/gi)].slice(0, 12).map(m => cleanCell(m[0]));
+  const sixliText = [...html.matchAll(/.{0,160}6.{0,30}ganyan.{0,220}/gi)].slice(0, 12).map(m => cleanCell(m[0]));
   return {
     htmlLength: html.length,
     tableCount: (html.match(/<table\b/gi) || []).length,
     tablesorterCount: (html.match(/tablesorter/gi) || []).length,
     gunlukClassCount: (html.match(/gunluk-GunlukYarisProgrami-/gi) || []).length,
-    raceHeadings, raceText, tableOpenings, classSamples,
+    raceHeadings, raceText, sixliText, tableOpenings, classSamples,
     firstHorse: firstHorse ? cleanCell(firstHorse[2]).slice(0, 100) : null,
     firstNumber: firstNumber ? cleanCell(firstNumber[2]).slice(0, 40) : null,
   };
