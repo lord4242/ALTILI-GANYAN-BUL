@@ -261,12 +261,14 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted) return;
       setState(() {
         serverReachable = response.statusCode == 200 && data['ok'] == true;
-        providerConfigured = serverReachable && data['aiConfigured'] == true;
+        providerConfigured = serverReachable && data['couponEnabled'] == true;
         checkingProvider = false;
         providerMessage = providerConfigured
-            ? 'Yapay zekâ bağlantısı hazır'
+            ? 'TJK ve yapay zekâ bağlantısı hazır'
             : (serverReachable
-                ? 'Sunucu bağlı • TJK yarış verisi henüz bağlı değil'
+                ? (data['aiConfigured'] == true
+                    ? 'Gemini bağlı • TJK verisi yarış seçilince doğrulanacak'
+                    : 'TJK bağlantısı hazır • Gemini API anahtarı eksik')
                 : 'Sunucu yanıt vermedi');
       });
     } catch (_) {
