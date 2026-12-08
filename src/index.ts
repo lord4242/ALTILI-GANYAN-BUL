@@ -141,7 +141,7 @@ function parseRaceProgram(html: string): Race[] {
       table.start + table.html.length + 2200,
     ).replace(/<script\b[\s\S]*?<\/script>/gi, " ")
       .replace(/<style\b[\s\S]*?<\/style>/gi, " "));
-    const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*lı\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i;
+    const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,220}?bu\s*koşudan\s*başlar/i;
     const sixliStart = sixliMarker.test(headingText) || sixliMarker.test(afterTableText);
 
     const rows = [...table.html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
@@ -372,12 +372,12 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
           if (current && current.runners.length) races.push(current);
           const n = Number(heading[1]);
           current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, runners: [] };
-          if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*lı\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) current.sixliStart = true;
+          if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) current.sixliStart = true;
           continue;
         }
         if (!current) continue;
         // In the official PDF this marker is a separate line after the runners.
-        if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*lı\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) {
+        if (/(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan/i.test(line) && /bu\s*koşudan\s*başlar/i.test(line)) {
           current.sixliStart = true;
           continue;
         }
