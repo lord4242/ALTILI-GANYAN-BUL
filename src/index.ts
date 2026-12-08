@@ -1,6 +1,13 @@
 import { extractTextItems } from "unpdf";
 export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
 
+function getGeminiModel(env: Env): string {
+  const configured = (env.GEMINI_MODEL || "").trim();
+  // Migrate stale Cloudflare variables as well as the code default.
+  if (!configured || configured === "gemini-2.5-flash") return "gemini-3.5-flash-lite";
+  return configured;
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -301,7 +308,7 @@ async function fetchResearchSources(date: string, venue: string, races: Race[]):
 }
 async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string): Promise<AiPick[] | null> {
   if (!env.GEMINI_API_KEY) return null;
-  const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+  const model = getGeminiModel(env);
   const raceData = races.map((race) => ({
     raceNumber: race.number,
     title: race.title,
@@ -462,7 +469,7 @@ export default {
       if (!env.GEMINI_API_KEY) {
         return json({ ok: false, aiConnected: false, error: "GEMINI_API_KEY_MISSING", message: "Cloudflare Worker Secret olarak GEMINI_API_KEY tanımlanmamış." }, 503);
       }
-      const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+      const model = getGeminiModel(env);
       const startedAt = Date.now();
       try {
         const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
@@ -501,7 +508,7 @@ export default {
         publicSourceAvailable: true,
         predictionsEnabled: aiConfigured,
         source: "TJK official daily race programme",
-        aiProvider: "Google Gemini", aiModel: env.GEMINI_MODEL || "gemini-2.5-flash",
+        aiProvider: "Google Gemini", aiModel: getGeminiModel(env),
         message: aiConfigured
           ? "Gemini anahtarı tanımlı. TJK programı ve altılı başlangıcı her istekte ayrıca doğrulanır."
           : "TJK resmi program bağlantısı tanımlı; ancak Gemini API anahtarı eksik. Yapay zekâ kuponu şu anda üretilemez.",
