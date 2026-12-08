@@ -773,20 +773,25 @@ class _CouponPageState extends State<CouponPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          const Padding(
-            padding: EdgeInsets.fromLTRB(3, 0, 3, 9),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(3, 0, 3, 9),
             child: Row(
               children: <Widget>[
-                Icon(Icons.flag, color: Colors.white, size: 20),
-                SizedBox(width: 7),
-                Text(
-                  couponReady
-                      ? '$selectedSixliNumber. ALTILI HAZIR'
-                      : '$selectedSixliNumber. ALTILI KUPONU',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w900,
-                    fontSize: 16.5,
-                    color: couponReady ? green : Colors.white,
+                Icon(Icons.flag, color: couponReady ? green : Colors.white, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    couponReady
+                        ? '$selectedSixliNumber. ALTILI KUPON HAZIR'
+                        : '$selectedSixliNumber. ALTILI KUPONU',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13.5,
+                      letterSpacing: 0.35,
+                      color: couponReady ? green : Colors.white,
+                    ),
                   ),
                 ),
               ],
