@@ -463,9 +463,40 @@ class _CouponPageState extends State<CouponPage> {
         pool['sixliNumber'] == selectedSixliNumber &&
         (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
     if (!selectedPoolIsVerified) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Bu hipodromda doğrulanmış altılı program yok. Altılı programı bulunan hipodromu seç.'),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: const Color(0xFF202B3B),
+          behavior: SnackBarBehavior.floating,
+          elevation: 8,
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 18),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: const BorderSide(color: Color(0xFFFFC94A), width: 1.2),
+          ),
+          duration: const Duration(seconds: 4),
+          content: const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Icon(Icons.info_rounded, color: Color(0xFFFFC94A), size: 23),
+              ),
+              SizedBox(width: 11),
+              Expanded(
+                child: Text(
+                  'Bu hipodromda doğrulanmış altılı program yok. Altılı programı bulunan hipodromu seç.',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    height: 1.35,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
       return;
     }
     if (budget <= 0) {
