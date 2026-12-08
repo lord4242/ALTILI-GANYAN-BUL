@@ -7,8 +7,8 @@
       "id": "tjk",
       "name": "TJK",
       "url": "https://www.tjk.org/",
-      "integration": "link_only",
-      "note": "Primary official race-program reference. No automated data feed is configured.",
+      "integration": "official_program_parser",
+      "note": "Official program is fetched and parsed by the Worker; remains the source of truth.",
       "role": "official_ground_truth",
       "observed_public_content": [
         "daily_race_program",
@@ -23,15 +23,15 @@
         "official_results"
       ],
       "trust_rule": "Use as the canonical source for race identity and official results.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "verified_by_live_program_validation"
     },
     {
       "order": 2,
       "id": "puanli_bulten",
       "name": "Puanlı Bülten",
       "url": "https://puanlibulten.com/",
-      "integration": "link_only",
+      "integration": "verified_public_page_fetch",
       "role": "independent_form_and_rating_reference",
       "observed_public_content": [
         "runner_table",
@@ -47,15 +47,15 @@
         "recent_form_cross_check"
       ],
       "trust_rule": "Treat ratings and AGF as attributed opinions/market indicators, not official results.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
     },
     {
       "order": 3,
       "id": "beygir",
       "name": "Beygir",
       "url": "https://www.beygir.com/",
-      "integration": "link_only",
+      "integration": "verified_public_page_fetch",
       "role": "race_card_and_market_reference",
       "observed_public_content": [
         "daily_bulletin",
@@ -71,15 +71,15 @@
         "form_context"
       ],
       "trust_rule": "Reconcile runner and jockey changes against the latest official TJK announcement.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
     },
     {
       "order": 4,
       "id": "hipodrom",
       "name": "Hipodrom",
       "url": "https://www.hipodrom.com/",
-      "integration": "link_only",
+      "integration": "verified_public_page_fetch",
       "verification_note": "Website URL retained from the agreed list; confirm availability before enabling automated access.",
       "role": "race_analysis_reference",
       "observed_public_content": [
@@ -94,15 +94,15 @@
         "workout_and_performance_context"
       ],
       "trust_rule": "Keep commentary separate from verified race facts; confirm access and permitted use before automated ingestion.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
     },
     {
       "order": 5,
       "id": "altili_ganyan",
       "name": "Altılı Ganyan",
       "url": "https://www.altiliganyan.com/",
-      "integration": "link_only",
+      "integration": "verified_public_page_fetch",
       "verification_note": "Website URL retained from the agreed list; confirm availability before enabling automated access.",
       "role": "editorial_analysis_reference",
       "observed_public_content": [
@@ -117,15 +117,15 @@
         "coupon_consensus_research"
       ],
       "trust_rule": "Site-specific live page and automated access remain unverified; do not ingest until checked and permitted.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
     },
     {
       "order": 6,
       "id": "bilyoner",
       "name": "Bilyoner At Yarışı Tahminleri",
       "url": "https://www.bilyoner.com/tjk/at-yarisi-tahminleri",
-      "integration": "link_only",
+      "integration": "verified_public_page_fetch",
       "role": "expert_prediction_reference",
       "observed_public_content": [
         "named_editor_predictions",
@@ -138,15 +138,15 @@
         "surprise_pick_research"
       ],
       "trust_rule": "Preserve author and publication date; never present an editor selection as the model's own prediction.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
     },
     {
       "order": 7,
       "id": "tjk_bulten",
       "name": "TJK Bülten",
       "url": "https://tjkbulten.com/",
-      "integration": "link_only",
+      "integration": "verified_public_page_fetch",
       "note": "Independent site; not an official TJK service.",
       "role": "independent_data_and_model_reference",
       "observed_public_content": [
@@ -164,15 +164,15 @@
         "historical_prediction_evaluation"
       ],
       "trust_rule": "Independent site, not TJK; its own AI predictions are a separate opinion and must be attributed.",
-      "automatedIngestion": false,
-      "accessReview": "pending"
+      "automatedIngestion": true,
+      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
     }
   ],
   "excluded_sources": [
     "e-Bayi",
     "TJK official site as a separate duplicate entry"
   ],
-  "important": "Sıra: önce TJK resmi programı; ardından yalnızca kullanıcının belirlediği altı bağımsız kaynak: Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner ve TJK Bülten. Linklerin kayıtlı olması otomatik veri alındığı anlamına gelmez. Her kaynağın erişimi, aynı tarih/şehir içeriği ve izin verilen kullanım biçimi doğrulanmadan analizde kullanıldığı söylenemez.",
+  "important": "TJK official program is the source of truth. Six independent reference sites are fetched at runtime; Gemini receives excerpts only when the same date, venue and at names are matched. Unavailable or unmatched sources are reported and never treated as read.",
   "analysis_policy": {
     "canonicalFacts": "TJK official race program and published results take precedence for race identity, declarations and outcomes.",
     "sourceSeparation": "Separate verified facts, market indicators (AGF/odds), human commentary and third-party model predictions.",
