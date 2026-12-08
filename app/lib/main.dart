@@ -141,6 +141,23 @@ class _CouponPageState extends State<CouponPage> {
         ..clear()
         ..addAll((decoded['ready'] as List<dynamic>? ?? <dynamic>[])
             .map((dynamic key) => key.toString()));
+
+      // Restore the last active programme context as well as the coupons.
+      // Otherwise a saved coupon for a non-default venue/date looks missing
+      // after the app restarts because the first venue is selected again.
+      final savedDate = decoded['activeDate']?.toString();
+      if (savedDate != null) {
+        final parsedDate = DateTime.tryParse(savedDate);
+        if (parsedDate != null) raceDate = parsedDate;
+      }
+      final savedVenue = decoded['activeVenueId']?.toString();
+      if (savedVenue != null && savedVenue.isNotEmpty) {
+        selectedVenueId = savedVenue;
+      }
+      final savedSixli = decoded['activeSixliNumber'];
+      if (savedSixli is num && (savedSixli == 1 || savedSixli == 2)) {
+        selectedSixliNumber = savedSixli.toInt();
+      }
     } catch (_) {
       // A damaged old preference must not prevent the live TJK programme loading.
     }
@@ -156,6 +173,9 @@ class _CouponPageState extends State<CouponPage> {
       'coupons': _savedSelectionsByPool.map((key, legs) =>
           MapEntry(key, legs.map((leg) => leg.toList()..sort()).toList())),
       'ready': _readyPoolKeys.toList()..sort(),
+      'activeDate': _isoDate(raceDate),
+      'activeVenueId': selectedVenueId,
+      'activeSixliNumber': selectedSixliNumber,
     });
 
     _couponPersistenceQueue = _couponPersistenceQueue
@@ -270,9 +290,11 @@ class _CouponPageState extends State<CouponPage> {
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
-        selectedSixliNumber = 1;
         _clearActiveSelections();
       });
+      // Persist the resolved venue/date context so the same programme is
+      // reopened next time, even if the venue list order changes.
+      unawaited(_persistSavedCoupons());
       if (selectedVenueId != null) await _loadSelectedRaces();
     } catch (error) {
       if (!mounted) return;
@@ -321,6 +343,7 @@ class _CouponPageState extends State<CouponPage> {
             : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
         loadingRaces = false;
       });
+      unawaited(_persistSavedCoupons());
     } catch (_) {
       if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
       setState(() {
@@ -392,8 +415,10 @@ class _CouponPageState extends State<CouponPage> {
       setState(() {
         _saveActiveSelections();
         raceDate = picked;
+        selectedSixliNumber = 1;
         raceRows = <Map<String, dynamic>>[];
         _clearActiveSelections();
+        unawaited(_persistSavedCoupons());
       });
       _loadVenues();
     }
@@ -648,6 +673,7 @@ class _CouponPageState extends State<CouponPage> {
                         selectedVenueId = v;
                         raceRows = <Map<String, dynamic>>[];
                         _clearActiveSelections();
+                        unawaited(_persistSavedCoupons());
                       });
                       _loadSelectedRaces();
                     }
@@ -757,6 +783,7 @@ class _CouponPageState extends State<CouponPage> {
                         .map((e) => Map<String, dynamic>.from(e as Map))
                         .toList();
                     _restoreSelections(value);
+                    unawaited(_persistSavedCoupons());
                   });
                 },
               ),
