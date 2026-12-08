@@ -229,26 +229,35 @@ class _CouponPageState extends State<CouponPage> {
           .timeout(const Duration(seconds: 10));
       final Map<String, dynamic> data =
           jsonDecode(response.body) as Map<String, dynamic>;
+      final reachable = response.statusCode == 200 && data['ok'] == true;
+      Map<String, dynamic>? aiCheck;
+      if (reachable && data['aiConfigured'] == true) {
+        final aiResponse = await http
+            .get(Uri.parse('$apiBaseUrl/api/ai-check'))
+            .timeout(const Duration(seconds: 20));
+        aiCheck = jsonDecode(aiResponse.body) as Map<String, dynamic>;
+      }
+      final aiConnected = aiCheck?['aiConnected'] == true;
       if (!mounted) return;
       setState(() {
-        serverReachable = response.statusCode == 200 && data['ok'] == true;
-        providerConfigured = serverReachable && data['couponEnabled'] == true;
+        serverReachable = reachable;
+        providerConfigured = reachable && aiConnected;
         checkingProvider = false;
         providerMessage = providerConfigured
-            ? 'TJK ve yapay zekâ bağlantısı hazır'
-            : (serverReachable
-                ? (data['aiConfigured'] == true
-                    ? 'Gemini bağlı • TJK verisi yarış seçilince doğrulanacak'
-                    : 'TJK bağlantısı hazır • Gemini API anahtarı eksik')
-                : 'Sunucu yanıt vermedi');
+            ? 'Gemini API yanıt verdi • TJK yarış verisi ayrıca doğrulanacak'
+            : (!reachable
+                ? 'Sunucu yanıt vermedi'
+                : (data['aiConfigured'] != true
+                    ? 'TJK bağlantısı hazır • Gemini API anahtarı eksik'
+                    : 'Gemini bağlantısı doğrulanamadı • ${aiCheck?['error'] ?? 'API yanıtı alınamadı'}'));
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
       setState(() {
         providerConfigured = false;
         serverReachable = false;
         checkingProvider = false;
-        providerMessage = 'Sunucuya ulaşılamıyor';
+        providerMessage = 'Bağlantı kontrolü başarısız: $error';
       });
     }
   }
