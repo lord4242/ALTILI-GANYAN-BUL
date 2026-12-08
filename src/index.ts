@@ -342,7 +342,11 @@ function parseRaceProgram(html: string): Race[] {
     const nextHeadingAt = afterTable.search(/<h3\b[^>]*class=["'][^"']*race-no/i);
     const afterTableWindow = nextHeadingAt >= 0 ? afterTable.slice(0, nextHeadingAt) : afterTable.slice(0, 5000);
     const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,180}?bu\s*koşudan\s*başlar/i;
-    const sixliNumber = getSixliNumber(decode(before.slice(-5000))) ?? getSixliNumber(decode(afterTableWindow));
+    // The sixli marker belongs to the race whose table immediately precedes it.
+    // Searching the preceding HTML can accidentally reuse the first sixli marker
+    // for later races, causing the second sixli to be mislabeled as the first.
+    const sixliNumber = getSixliNumber(decode(afterTableWindow)) ??
+      getSixliNumber(config) ?? getSixliNumber(heading);
     const sixliStart = sixliNumber !== null;
     const runners: Runner[] = [];
     const rows = [...tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
