@@ -223,34 +223,6 @@ class _CouponPageState extends State<CouponPage> {
     }
   }
 
-  Future<void> _openOfficialProgram() async {
-    final selected = venues.where((e) => e['id'].toString() == selectedVenueId).toList();
-    if (selected.isEmpty) return;
-    String officialUrl = selected.first['url']?.toString() ?? '';
-    try {
-      final response = await http.get(
-        Uri.parse('$apiBaseUrl/api/races').replace(
-          queryParameters: <String, String>{
-            'date': _isoDate(raceDate),
-            'venueId': selectedVenueId!,
-          },
-        ),
-      ).timeout(const Duration(seconds: 20));
-      if (response.statusCode == 200) {
-        final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
-        officialUrl = (data['programPdfUrl'] ?? data['officialUrl'] ?? officialUrl).toString();
-      }
-    } catch (_) {
-      // Keep the official venue page as a safe fallback.
-    }
-    final bool opened = await launchUrl(Uri.parse(officialUrl), mode: LaunchMode.externalApplication);
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(backgroundColor: panelLight, content: Text('TJK resmi programı açılamadı.')),
-      );
-    }
-  }
-
   Future<void> _checkProvider() async {
     try {
       final response = await http
@@ -362,22 +334,6 @@ class _CouponPageState extends State<CouponPage> {
     final bool isToday = d.year == now.year && d.month == now.month && d.day == now.day;
     final String base = '${d.day} ${monthsTr[d.month - 1]}';
     return isToday ? '$base (Bugün)' : base;
-  }
-
-  Widget _assetOrIcon({
-    required String path,
-    required IconData fallbackIcon,
-    required double size,
-    Color iconColor = gold,
-    BoxFit fit = BoxFit.contain,
-  }) {
-    return Image.asset(
-      path,
-      width: size,
-      height: size,
-      fit: fit,
-      errorBuilder: (_, __, ___) => Icon(fallbackIcon, size: size * 0.72, color: iconColor),
-    );
   }
 
   @override
