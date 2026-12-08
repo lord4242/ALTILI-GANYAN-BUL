@@ -1009,6 +1009,10 @@ class _CouponPageState extends State<CouponPage> {
 
   Widget _legRow(int index) {
     final LegPreset preset = legPresets[index];
+    final raceNumber = index < raceRows.length ? raceRows[index]['number'] : null;
+    final String legLabel = raceNumber == null
+        ? preset.label
+        : '${raceNumber}. Koşu';
     final List<int> selected = selections[index].toList()..sort();
 
     return InkWell(
@@ -1029,7 +1033,7 @@ class _CouponPageState extends State<CouponPage> {
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  preset.label,
+                  legLabel,
                   maxLines: 1,
                   softWrap: false,
                   style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
