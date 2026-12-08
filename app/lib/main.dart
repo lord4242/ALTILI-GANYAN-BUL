@@ -490,6 +490,8 @@ class _CouponPageState extends State<CouponPage> {
           'budget': budget,
           'sixliNumber': requestedSixliNumber,
           'scenario': riskScenario,
+          if (couponReady)
+            'previousCoupon': selections.map((leg) => leg.toList()..sort()).toList(),
         }),
       ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
