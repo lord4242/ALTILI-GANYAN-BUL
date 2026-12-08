@@ -197,7 +197,6 @@ const RESEARCH_SOURCES: ResearchSource[] = [
   { id: "altili_ganyan", name: "Altılı Ganyan", url: "https://www.altiliganyan.com/", role: "editör yorumu ve hazır kupon" },
   { id: "bilyoner", name: "Bilyoner", url: "https://www.bilyoner.com/tjk/at-yarisi-tahminleri", role: "uzman kuponları ve sürpriz seçimleri" },
   { id: "tjk_bulten", name: "TJK Bülten", url: "https://tjkbulten.com/", role: "bağımsız bülten ve model görüşü" },
-  { id: "simitci_altili", name: "Simitci Altılı", url: "https://simitcialtili.com/", role: "yayınlanmış AI kuponları ve yorumlar" },
 ];
 function htmlToResearchText(html: string): string {
   return html.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
