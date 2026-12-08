@@ -568,36 +568,73 @@ class _CouponPageState extends State<CouponPage> {
 
   Widget _sixliSelector() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: gold, width: 1)),
-      child: Row(children: <Widget>[
-        const Text('Altılı:', style: TextStyle(fontWeight: FontWeight.w800, color: gold)),
-        const SizedBox(width: 10),
-        Expanded(child: DropdownButtonHideUnderline(
-          child: DropdownButton<int>(
-            value: selectedSixliNumber,
-            isExpanded: true,
-            dropdownColor: panelLight,
-            items: sixliPools.map((pool) {
-              final n = (pool['sixliNumber'] as num).toInt();
-              return DropdownMenuItem<int>(value: n,
-                child: Text('$n. Altılı • ${pool['startRace']}. koşu - ${pool['endRace']}. koşu'));
-            }).toList(),
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() {
-                selectedSixliNumber = value;
-                couponReady = false;
-                final pool = sixliPools.firstWhere((p) => p['sixliNumber'] == value);
-                raceRows = (pool['races'] as List<dynamic>)
-                  .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-                for (final leg in selections) { leg.clear(); }
-              });
-            },
+      constraints: const BoxConstraints(minHeight: 58),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: gold, width: 1),
+      ),
+      child: Row(
+        children: <Widget>[
+          const Text(
+            'Altılı:',
+            style: TextStyle(fontWeight: FontWeight.w800, color: gold, fontSize: 14),
           ),
-        )),
-      ]),
+          const SizedBox(width: 10),
+          Expanded(
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                value: selectedSixliNumber,
+                isExpanded: true,
+                isDense: false,
+                itemHeight: 48,
+                icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white70),
+                dropdownColor: panelLight,
+                selectedItemBuilder: (BuildContext context) => sixliPools.map((pool) {
+                  final n = (pool['sixliNumber'] as num).toInt();
+                  return Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      '$n. Altılı • ${pool['startRace']}. koşu - ${pool['endRace']}. koşu',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                  );
+                }).toList(),
+                items: sixliPools.map((pool) {
+                  final n = (pool['sixliNumber'] as num).toInt();
+                  return DropdownMenuItem<int>(
+                    value: n,
+                    child: Text(
+                      '$n. Altılı • ${pool['startRace']}. koşu - ${pool['endRace']}. koşu',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }).toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  setState(() {
+                    selectedSixliNumber = value;
+                    couponReady = false;
+                    final pool = sixliPools.firstWhere((p) => p['sixliNumber'] == value);
+                    raceRows = (pool['races'] as List<dynamic>)
+                        .map((e) => Map<String, dynamic>.from(e as Map))
+                        .toList();
+                    for (final leg in selections) {
+                      leg.clear();
+                    }
+                  });
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -608,7 +645,7 @@ class _CouponPageState extends State<CouponPage> {
         const Padding(
           padding: EdgeInsets.only(left: 2, bottom: 6),
           child: Text(
-            'Kupon Tutarı (TL)',
+            'Azami Bütçe (TL)',
             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: Colors.white),
           ),
         ),
