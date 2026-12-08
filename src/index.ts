@@ -237,8 +237,8 @@ function inspectTjkProgramHtml(html: string): Record<string, unknown> {
   const firstNumber = html.match(/<td\b([^>]*gunluk-GunlukYarisProgrami-SiraId[^>]*)>([\s\S]{0,200}?)<\/td>/i);
   const classSamples = [...new Set([...html.matchAll(/class=["']([^"']*gunluk-GunlukYarisProgrami-[^"']*)["']/gi)].map(m => m[1]))].slice(0, 18);
   const raceText = [...html.matchAll(/.{0,50}(?:[0-9]{1,2}\s*\.\s*Koşu|Koşu\s*[0-9]{1,2}).{0,90}/gi)].slice(0, 12).map(m => cleanCell(m[0]));
-  const plainText = html.replace(/<script\\b[\\s\\S]*?<\\/script>/gi, " ").replace(/<style\\b[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&#(\\d+);/g, (_m, n) => String.fromCodePoint(Number(n))).replace(/\\s+/g, " ");
-  const sixliText = [...plainText.matchAll(/.{0,180}(?:6['’]?lı|6['’]?li|altılı|altılı).{0,280}/gi)].slice(0, 16).map(m => m[0].trim());
+  const plainText = html.replace(/<script\b[\s\S]*?<\/script>/gi, " ").replace(/<style\b[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/g, "&").replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n))).replace(/\s+/g, " ");
+  const sixliText = [...plainText.matchAll(/.{0,180}(?:6['’]?lı|6['’]?li|altılı).{0,280}/gi)].slice(0, 16).map(m => m[0].trim());
   return {
     htmlLength: html.length,
     tableCount: (html.match(/<table\b/gi) || []).length,
