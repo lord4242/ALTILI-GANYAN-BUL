@@ -215,6 +215,22 @@ class _CouponPageState extends State<CouponPage> {
     }
     couponReady = false;
   }
+
+  Future<void> _selectSixli(int number) async {
+    if (number == selectedSixliNumber || loadingRaces || generatingCoupon) return;
+    final available = sixliPools.any((pool) =>
+        pool['sixliNumber'] == number &&
+        (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
+    if (!available) return;
+    setState(() {
+      _saveActiveSelections();
+      selectedSixliNumber = number;
+      raceRows = <Map<String, dynamic>>[];
+      _restoreSelections(number);
+      unawaited(_persistSavedCoupons());
+    });
+    await _loadSelectedRaces();
+  }
   bool loadingVenues = false;
   bool loadingRaces = false;
   int _raceRequestId = 0;
@@ -540,6 +556,8 @@ class _CouponPageState extends State<CouponPage> {
               _header(),
               const SizedBox(height: 8),
               _raceSelector(),
+              const SizedBox(height: 8),
+              _sixliSelector(),
               const SizedBox(height: 10),
               _budgetRow(),
               const SizedBox(height: 10),
@@ -742,6 +760,77 @@ class _CouponPageState extends State<CouponPage> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _sixliSelector() {
+    bool available(int number) => sixliPools.any((pool) =>
+        pool['sixliNumber'] == number &&
+        (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
+
+    Widget option(int number) {
+      final bool isAvailable = available(number);
+      final bool isSelected = selectedSixliNumber == number;
+      return Expanded(
+        child: InkWell(
+          onTap: isAvailable && !loadingRaces && !generatingCoupon
+              ? () => _selectSixli(number)
+              : null,
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            decoration: BoxDecoration(
+              color: !isAvailable
+                  ? const Color(0xFF0A111B)
+                  : isSelected
+                      ? const Color(0xFF493A16)
+                      : panelLight,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isSelected ? gold : borderCol,
+                width: isSelected ? 1.5 : 1,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                if (isSelected && isAvailable)
+                  const Icon(Icons.check_circle, color: gold, size: 15)
+                else
+                  Icon(
+                    isAvailable ? Icons.flag_outlined : Icons.lock_outline,
+                    color: isAvailable ? Colors.white70 : Colors.white30,
+                    size: 14,
+                  ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    isAvailable ? '$number. ALTILI' : '$number. ALTILI YOK',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: isAvailable
+                          ? (isSelected ? goldBright : Colors.white)
+                          : Colors.white38,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      children: <Widget>[
+        option(1),
+        const SizedBox(width: 8),
+        option(2),
+      ],
     );
   }
 
