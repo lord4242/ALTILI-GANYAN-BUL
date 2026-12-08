@@ -193,8 +193,12 @@ class _CouponPageState extends State<CouponPage> {
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
       }
-      final rows = (data['races'] as List<dynamic>? ?? <dynamic>[])
+      final sixliRows = data['sixliRaces'] as List<dynamic>? ?? <dynamic>[];
+      final rows = sixliRows
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      if (rows.length != 6) {
+        throw Exception('TJK 6\'lı ganyanın başlangıç koşusunu doğrulayamadı; yanlış ayaklar gösterilmedi.');
+      }
       if (!mounted) return;
       setState(() {
         raceRows = rows;
@@ -256,12 +260,10 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted) return;
       setState(() {
         serverReachable = response.statusCode == 200 && data['ok'] == true;
-        providerConfigured = serverReachable &&
-            data['providerConfigured'] == true &&
-            data['predictionsEnabled'] == true;
+        providerConfigured = serverReachable && data['aiConfigured'] == true;
         checkingProvider = false;
         providerMessage = providerConfigured
-            ? 'Canlı yarış verisi hazır'
+            ? 'Yapay zekâ bağlantısı hazır'
             : (serverReachable
                 ? 'Sunucu bağlı • TJK yarış verisi henüz bağlı değil'
                 : 'Sunucu yanıt vermedi');
