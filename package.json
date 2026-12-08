@@ -9,7 +9,7 @@
     "wrangler": "^4.0.0"
   },
   "scripts": {
-    "deploy": "wrangler deploy --config worker/wrangler.toml",
-    "check": "wrangler deploy --dry-run --config worker/wrangler.toml"
+    "deploy": "wrangler deploy --config wrangler.jsonc",
+    "check": "wrangler deploy --dry-run --config wrangler.jsonc"
   }
 }
