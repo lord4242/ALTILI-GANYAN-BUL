@@ -657,23 +657,45 @@ export default {
         if (!tjkDate || !body.venueId || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
           return json({ ok: false, error: "INVALID_INPUT", message: "date, venueId ve pozitif bütçe gerekli." }, 400);
         const venues = await getTjkVenues(tjkDate);
-        const venue = venues.find(v => v.id === body.venueId);
-        if (!venue) return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM" }, 404);
-        const response = await fetch(venue.url, {
-          headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
-          signal: AbortSignal.timeout(18000),
-        });
-        if (!response.ok) return json({ ok: false, error: "TJK_PROGRAM_FETCH_FAILED", message: "TJK program sayfası okunamadı." }, 503);
-        let races = parseRaceProgram(await response.text());
-        if (races.length < 6 || !races.some(r => r.sixliStart)) {
-          const pdfRaces = await fetchAndParseTjkPdf(await enrichVenueProgram(venue));
-          if (pdfRaces.length > races.length || (pdfRaces.some(r => r.sixliStart) && !races.some(r => r.sixliStart))) races = pdfRaces;
+        const candidateVenues = body.venueId ? venues.filter(v => v.id === body.venueId) : venues;
+        if (body.venueId && candidateVenues.length === 0)
+          return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM" }, 404);
+        let venue: Venue | null = null;
+        let races: Race[] = [];
+        let sixliStartIndex = -1;
+        const scanErrors: string[] = [];
+        for (const candidateVenue of candidateVenues) {
+          try {
+            const response = await fetch(candidateVenue.url, {
+              headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
+              signal: AbortSignal.timeout(18000),
+            });
+            if (!response.ok) { scanErrors.push(candidateVenue.name + ": HTTP " + response.status); continue; }
+            let parsed = parseRaceProgram(await response.text());
+            if (parsed.length < 6 || !parsed.some(r => r.sixliStart)) {
+              const pdfRaces = await fetchAndParseTjkPdf(await enrichVenueProgram(candidateVenue));
+              if (pdfRaces.length > parsed.length || (pdfRaces.some(r => r.sixliStart) && !parsed.some(r => r.sixliStart))) parsed = pdfRaces;
+            }
+            const startIndex = parsed.findIndex(r => r.sixliStart);
+            if (parsed.length < 6 || parsed.some(r => r.runners.length === 0) || startIndex < 0 || startIndex + 6 > parsed.length) {
+              scanErrors.push(candidateVenue.name + ": program/6'lı doğrulanamadı");
+              continue;
+            }
+            venue = candidateVenue;
+            races = parsed;
+            sixliStartIndex = startIndex;
+            break;
+          } catch (error) {
+            scanErrors.push(candidateVenue.name + ": " + (error instanceof Error ? error.message : "program okunamadı"));
+          }
         }
-        if (races.length < 6 || races.some(r => r.runners.length === 0))
-          return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi.", diagnostic: inspectTjkProgramHtml(await (await fetch(venue.url, { headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" }, signal: AbortSignal.timeout(12000) })).text()) }, 503);
-        const sixliStartIndex = races.findIndex(r => r.sixliStart);
-        if (sixliStartIndex < 0 || sixliStartIndex + 6 > races.length)
-          return json({ ok: false, error: "SIXLI_START_NOT_FOUND", message: "TJK sayfasında 6'lı ganyanın başlangıç koşusu doğrulanamadı. Yanlış ayaklardan kupon yapılmadı." }, 503);
+        if (!venue) {
+          return json({
+            ok: false, error: "NO_VALID_SIXLI_PROGRAM",
+            message: "Bugünkü hipodromların hiçbiri için doğrulanmış altılı programı alınamadı.",
+            scannedVenues: candidateVenues.map(v => v.name), scanErrors,
+          }, 503);
+        }
         const targetRaces = races.slice(sixliStartIndex, sixliStartIndex + 6);
         const research = await fetchResearchSources(isoDate, venue.name, targetRaces);
         let aiPicks: AiPick[] | null = null;
