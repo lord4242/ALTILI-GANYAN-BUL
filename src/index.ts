@@ -685,8 +685,8 @@ export default {
         const body = await request.json() as { date?: string; venueId?: string; budget?: number };
         const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
         const tjkDate = dateToTjk(isoDate);
-        if (!tjkDate || !body.venueId || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
-          return json({ ok: false, error: "INVALID_INPUT", message: "date, venueId ve pozitif bütçe gerekli." }, 400);
+        if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
+          return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih ve pozitif bütçe gerekli." }, 400);
         const venues = await getTjkVenues(tjkDate);
         const candidateVenues = body.venueId ? venues.filter(v => v.id === body.venueId) : venues;
         if (body.venueId && candidateVenues.length === 0)
