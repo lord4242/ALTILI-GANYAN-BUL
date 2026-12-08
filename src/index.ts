@@ -777,7 +777,7 @@ export default {
     if (path === "/coupon") {
       if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       try {
-        const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number; scenario?: string };
+        const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number; scenario?: string; previousCoupon?: number[][] };
         const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
         const tjkDate = dateToTjk(isoDate);
         if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
@@ -904,6 +904,49 @@ export default {
             agf: candidate.agf, odds: candidate.odds, recentForm: candidate.recentForm
           });
         }
+        // Do not return the exact same six-leg ticket twice in succession.
+        // If the new result matches the previous coupon, replace one weakest
+        // selected horse with the strongest unused, data-backed alternative.
+        const previousCoupon = Array.isArray(body.previousCoupon) && body.previousCoupon.length === 6
+          ? body.previousCoupon.map(leg => Array.isArray(leg) ? leg.map(Number).filter(Number.isInteger).sort((a,b)=>a-b) : [])
+          : [];
+        const isSameAsPrevious = previousCoupon.length === 6 && trimmed.every((leg, index) => {
+          const current = leg.map(h => h.number).sort((a,b)=>a-b);
+          return current.length === previousCoupon[index].length &&
+            current.every((number, i) => number === previousCoupon[index][i]);
+        });
+        let couponVariationApplied = false;
+        if (isSameAsPrevious) {
+          let replacement: { legIndex: number; oldNumber: number; newRunner: Runner; score: number } | null = null;
+          for (let i = 0; i < targetRaces.length; i++) {
+            const selectedNumbers = new Set(trimmed[i].map(h => h.number));
+            const alternatives = targetRaces[i].runners
+              .filter(runner => !selectedNumbers.has(runner.number))
+              .map(runner => ({ runner, score: scenarioScore(runner, scenario) }))
+              .filter(item => item.score > 0)
+              .sort((a,b) => b.score - a.score);
+            if (!alternatives.length || !trimmed[i].length) continue;
+            const weakest = [...trimmed[i]].sort((a,b) => a.score - b.score)[0];
+            const candidate = alternatives[0];
+            const loss = weakest.score - candidate.score;
+            if (!replacement || loss > replacement.score) {
+              replacement = { legIndex: i, oldNumber: weakest.number, newRunner: candidate.runner, score: loss };
+            }
+          }
+          if (replacement) {
+            const leg = trimmed[replacement.legIndex];
+            const index = leg.findIndex(h => h.number === replacement!.oldNumber);
+            leg[index] = {
+              number: replacement.newRunner.number,
+              name: replacement.newRunner.name,
+              score: scoreRunner(replacement.newRunner),
+              agf: replacement.newRunner.agf,
+              odds: replacement.newRunner.odds,
+              recentForm: replacement.newRunner.recentForm,
+            };
+            couponVariationApplied = true;
+          }
+        }
         const combinations = trimmed.reduce((n, h) => n * h.length, 1);
         if (combinations * unitCost > (body.budget ?? 0)) {
           return json({ ok: false, error: "BUDGET_TOO_LOW", minimumCost: unitCost, message: "En az bir kolonun tutarı bütçeyi aşıyor." }, 400);
@@ -918,6 +961,7 @@ export default {
           date: isoDate, venue: venue.name, sixliNumber: selectedSixliNumber,
           startRace: targetRaces[0].number, endRace: targetRaces[5].number, legs: finalLegs,
           combinations, unitCost, totalCost: combinations * unitCost,
+          couponVariationApplied,
           budget: body.budget,
         });
       } catch (error) {
