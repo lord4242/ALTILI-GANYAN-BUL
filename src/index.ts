@@ -367,7 +367,8 @@ function htmlToResearchText(html: string): string {
 async function fetchResearchSources(date: string, venue: string, races: Race[]): Promise<{ results: ResearchResult[]; context: string }> {
   const [year, month, day] = date.split("-");
   const dateText = day + "." + month + "." + year;
-  const normalizedVenue = venue.toLocaleLowerCase("tr-TR");
+  const venueCore = venue.replace(/\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda)$/i, "").trim();
+  const normalizedVenue = venueCore.toLocaleLowerCase("tr-TR");
   const horseNames = [...new Set(races.flatMap(r => r.runners.map(h => h.name))
     .filter(name => name.length >= 4))];
   const results = await Promise.all(RESEARCH_SOURCES.map(async source => {
