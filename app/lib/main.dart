@@ -776,34 +776,34 @@ class _CouponPageState extends State<CouponPage> {
           onTap: isAvailable && !loadingRaces && !generatingCoupon
               ? () => _selectSixli(number)
               : null,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(8),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+            padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 6),
             decoration: BoxDecoration(
               color: !isAvailable
                   ? const Color(0xFF0A111B)
                   : isSelected
                       ? const Color(0xFF493A16)
                       : panelLight,
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: isSelected ? gold : borderCol,
-                width: isSelected ? 1.5 : 1,
+                width: isSelected ? 1.2 : 1,
               ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
                 if (isSelected && isAvailable)
-                  const Icon(Icons.check_circle, color: gold, size: 15)
+                  const Icon(Icons.check_circle, color: gold, size: 12)
                 else
                   Icon(
                     isAvailable ? Icons.flag_outlined : Icons.lock_outline,
                     color: isAvailable ? Colors.white70 : Colors.white30,
-                    size: 14,
+                    size: 12,
                   ),
-                const SizedBox(width: 5),
+                const SizedBox(width: 3),
                 Flexible(
                   child: Text(
                     isAvailable ? '$number. ALTILI' : '$number. ALTILI YOK',
@@ -813,7 +813,7 @@ class _CouponPageState extends State<CouponPage> {
                       color: isAvailable
                           ? (isSelected ? goldBright : Colors.white)
                           : Colors.white38,
-                      fontSize: 12,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -828,7 +828,7 @@ class _CouponPageState extends State<CouponPage> {
     return Row(
       children: <Widget>[
         option(1),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         option(2),
       ],
     );
