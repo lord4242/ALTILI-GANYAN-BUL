@@ -147,7 +147,7 @@ class _CouponPageState extends State<CouponPage> {
         Uri.parse('$apiBaseUrl/api/races').replace(
           queryParameters: <String, String>{'date': _isoDate(raceDate)},
         ),
-      ).timeout(const Duration(seconds: 20));
+      ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'TJK programı alınamadı.');
@@ -176,7 +176,15 @@ class _CouponPageState extends State<CouponPage> {
         loadingVenues = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: panelLight, content: Text('TJK programı: $error')),
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+          backgroundColor: panelLight,
+          content: const Text(
+            'TJK programı şu an geç yanıt veriyor. Biraz sonra tekrar dene.',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
       );
     }
   }
@@ -188,7 +196,7 @@ class _CouponPageState extends State<CouponPage> {
     try {
       final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
         queryParameters: <String, String>{'date': _isoDate(raceDate), 'venueId': venueId},
-      )).timeout(const Duration(seconds: 25));
+      )).timeout(const Duration(seconds: 45));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
@@ -217,7 +225,15 @@ class _CouponPageState extends State<CouponPage> {
         loadingRaces = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: panelLight, content: Text('TJK koşuları: $error')),
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+          backgroundColor: panelLight,
+          content: const Text(
+            'Koşu verisi zamanında gelmedi. Tekrar deneyebilirsin.',
+            style: TextStyle(color: Colors.white),
+          ),
+        ),
       );
     }
   }
