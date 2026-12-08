@@ -1,0 +1,15 @@
+{
+  "name": "altili-ganyan-bul-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "unpdf": "2.2.3"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run"
+  }
+}
