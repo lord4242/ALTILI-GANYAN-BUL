@@ -229,17 +229,17 @@ function parseRaceProgramLegacy(html: string): Race[] {
   return races.sort((a, b) => a.number - b.number);
 }
 function inspectTjkProgramHtml(html: string): Record<string, unknown> {
-  const raceHeadings = [...html.matchAll(/<([a-z0-9]+)\\b([^>]*class=["'][^"']*race-no[^"']*["'][^>]*)>([\\s\\S]*?)<\\/\\1>/gi)]
+  const raceHeadings = [...html.matchAll(/<([a-z0-9]+)\b([^>]*class=["'][^"']*race-no[^"']*["'][^>]*)>([\s\S]*?)<\/\1>/gi)]
     .slice(0, 12).map(m => ({ tag: m[1], text: cleanCell(m[3]).slice(0, 100) }));
-  const tableOpenings = [...html.matchAll(/<table\\b([^>]*)>/gi)].slice(0, 12)
-    .map(m => m[1].replace(/\\s+/g, " ").slice(0, 180));
-  const firstHorse = html.match(/<td\\b([^>]*gunluk-GunlukYarisProgrami-AtAdi[^>]*)>([\\s\\S]{0,500}?)<\\/td>/i);
-  const firstNumber = html.match(/<td\\b([^>]*gunluk-GunlukYarisProgrami-SiraId[^>]*)>([\\s\\S]{0,200}?)<\\/td>/i);
+  const tableOpenings = [...html.matchAll(/<table\b([^>]*)>/gi)].slice(0, 12)
+    .map(m => m[1].replace(/\s+/g, " ").slice(0, 180));
+  const firstHorse = html.match(/<td\b([^>]*gunluk-GunlukYarisProgrami-AtAdi[^>]*)>([\s\S]{0,500}?)<\/td>/i);
+  const firstNumber = html.match(/<td\b([^>]*gunluk-GunlukYarisProgrami-SiraId[^>]*)>([\s\S]{0,200}?)<\/td>/i);
   const classSamples = [...new Set([...html.matchAll(/class=["']([^"']*gunluk-GunlukYarisProgrami-[^"']*)["']/gi)].map(m => m[1]))].slice(0, 18);
-  const raceText = [...html.matchAll(/.{0,50}(?:[0-9]{1,2}\\s*\\.\\s*Koşu|Koşu\\s*[0-9]{1,2}).{0,90}/gi)].slice(0, 12).map(m => cleanCell(m[0]));
+  const raceText = [...html.matchAll(/.{0,50}(?:[0-9]{1,2}\s*\.\s*Koşu|Koşu\s*[0-9]{1,2}).{0,90}/gi)].slice(0, 12).map(m => cleanCell(m[0]));
   return {
     htmlLength: html.length,
-    tableCount: (html.match(/<table\\b/gi) || []).length,
+    tableCount: (html.match(/<table\b/gi) || []).length,
     tablesorterCount: (html.match(/tablesorter/gi) || []).length,
     gunlukClassCount: (html.match(/gunluk-GunlukYarisProgrami-/gi) || []).length,
     raceHeadings, raceText, tableOpenings, classSamples,
