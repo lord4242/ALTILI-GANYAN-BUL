@@ -305,6 +305,7 @@ class _CouponPageState extends State<CouponPage> {
   }
 
   bool generatingCoupon = false;
+  bool couponReady = false;
   int _couponGenerationCount = 0;
   String get _nextRiskScenario => const <String>['safe', 'balanced', 'surprise'][_couponGenerationCount % 3];
 
@@ -327,6 +328,7 @@ class _CouponPageState extends State<CouponPage> {
       }
       final List<dynamic> legs = data['legs'] as List<dynamic>;
       setState(() {
+        couponReady = true;
         for (var i = 0; i < 6; i++) {
           final horses = (legs[i]['horses'] as List<dynamic>)
               .map((dynamic h) => (h['number'] as num).toInt()).toSet();
@@ -400,6 +402,32 @@ class _CouponPageState extends State<CouponPage> {
                     Color(0x1000070D),
                   ],
                   stops: <double>[0, .48, .70, 1],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 10,
+              top: 10,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+                decoration: BoxDecoration(
+                  color: couponReady ? const Color(0xE6197A45) : const Color(0xCC101D2B),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: couponReady ? green : gold, width: 1),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(couponReady ? Icons.check_circle : Icons.flag,
+                      color: couponReady ? Colors.white : gold, size: 13),
+                    const SizedBox(width: 5),
+                    Text(
+                      couponReady
+                        ? '$selectedSixliNumber. ALTILI HAZIR'
+                        : '$selectedSixliNumber. ALTILI SEÇİLİ',
+                      style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -586,6 +614,7 @@ class _CouponPageState extends State<CouponPage> {
               if (value == null) return;
               setState(() {
                 selectedSixliNumber = value;
+                couponReady = false;
                 final pool = sixliPools.firstWhere((p) => p['sixliNumber'] == value);
                 raceRows = (pool['races'] as List<dynamic>)
                   .map((e) => Map<String, dynamic>.from(e as Map)).toList();
