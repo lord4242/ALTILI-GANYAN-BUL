@@ -293,18 +293,21 @@ class _CouponPageState extends State<CouponPage> {
   }
 
   bool generatingCoupon = false;
+  int _couponGenerationCount = 0;
+  String get _nextRiskScenario => const <String>['safe', 'balanced', 'surprise'][_couponGenerationCount % 3];
 
   Future<void> generateCoupon() async {
     if (budget <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçerli bir kupon bütçesi gir.')));
       return;
     }
-    setState(() => generatingCoupon = true);
+    final String riskScenario = _nextRiskScenario;
+    setState(() { generatingCoupon = true; _couponGenerationCount++; });
     try {
       final response = await http.post(
         Uri.parse('$apiBaseUrl/coupon'),
         headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({'date': _isoDate(raceDate), 'budget': budget, 'sixliNumber': selectedSixliNumber}),
+        body: jsonEncode({'date': _isoDate(raceDate), 'budget': budget, 'sixliNumber': selectedSixliNumber, 'scenario': riskScenario}),
       ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
