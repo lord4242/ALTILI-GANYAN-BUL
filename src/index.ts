@@ -380,13 +380,13 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
         // aynı metin satırına düşebiliyor. Baş harfli kişi adında at adını kes.
         const nameParts = words.slice(0, boundary);
         const personStart = nameParts.findIndex((word, i) =>
-          i > 0 && /^[A-ZÇĞİÖŞÜ]\\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
+          i > 0 && /^[A-ZÇĞİÖŞÜ]\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
         const name = (personStart > 0 ? nameParts.slice(0, personStart) : nameParts)
           .join(" ").replace(/[|·]+$/g, "").trim();
         if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
         const tail = words.slice(boundary).join(" ");
         // Yaş/ekipman numarası (1-3) kilo değildir; yalnızca makul siklet aralığı.
-        const weightMatch = line.match(/\\b(4[0-9]|5[0-9]|6[0-9])([,.]\\d)?\\b/);
+        const weightMatch = line.match(/\b(4[0-9]|5[0-9]|6[0-9])([,.]\d)?\b/);
         current.runners.push({
           number, name, jockey: null,
           weight: weightMatch ? (weightMatch[1] + (weightMatch[2] || "")).replace(",", ".") : null,
