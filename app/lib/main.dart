@@ -737,7 +737,6 @@ class _CouponPageState extends State<CouponPage> {
   Widget _legRow(int index) {
     final LegPreset preset = legPresets[index];
     final List<int> selected = selections[index].toList()..sort();
-    final Color badgeColor = preset.isFavorite ? green : orange;
 
     return InkWell(
       onTap: null,
@@ -766,7 +765,6 @@ class _CouponPageState extends State<CouponPage> {
             ),
             const SizedBox(width: 4),
             Expanded(
-              flex: 5,
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -795,61 +793,10 @@ class _CouponPageState extends State<CouponPage> {
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            Container(
-              width: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: badgeColor.withOpacity(0.10),
-                border: Border.all(color: badgeColor, width: 1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  _legDataStatus(index),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: TextStyle(fontSize: 10.5, color: badgeColor, fontWeight: FontWeight.w800),
-                ),
-              ),
-            ),
-            const SizedBox(width: 5),
-            SizedBox(
-              width: 90,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerRight,
-                child: Text(
-                  _legOddsText(index),
-                  maxLines: 1,
-                  softWrap: false,
-                  style: const TextStyle(fontSize: 11, color: Colors.white70, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
           ],
         ),
       ),
     );
-  }
-
-  String _legDataStatus(int index) {
-    if (loadingRaces) return 'Yükleniyor';
-    if (index >= raceRows.length) return 'Veri yok';
-    final runners = raceRows[index]['runners'] as List<dynamic>? ?? <dynamic>[];
-    return runners.isEmpty ? 'Veri yok' : '${runners.length} at';
-  }
-
-  String _legOddsText(int index) {
-    if (index >= raceRows.length) return 'Oran yok';
-    final runners = raceRows[index]['runners'] as List<dynamic>? ?? <dynamic>[];
-    final odds = runners.map((e) => (e as Map)['odds'])
-        .where((e) => e is num && e > 0).cast<num>().toList();
-    if (odds.isEmpty) return 'Oran yok';
-    odds.sort();
-    return 'En iyi ${odds.first}';
   }
 
 }
