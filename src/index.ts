@@ -274,8 +274,10 @@ function parseRaceProgram(html: string): Race[] {
       if (!cells.length) continue;
       const values: Record<string,string> = {};
       for (const cell of cells) {
-        const cls = (cell[1].match(/class=["']([^"']*)["']/i)?.[1] || "");
-        const key = cls.match(/gunluk-GunlukYarisProgrami-([A-Za-z0-9]+)/)?.[1];
+        // TJK places the data class either on the <td> itself or on a
+        // nested <span>/<a>; inspect the complete cell, not only td attributes.
+        const cellMarkup = cell[1] + " " + cell[2];
+        const key = cellMarkup.match(/gunluk-GunlukYarisProgrami-([A-Za-z0-9]+)/)?.[1];
         if (key) values[key] = decode(cell[2]);
       }
       const number = Number((values.SiraId || "").match(/^\s*(\d{1,2})/)?.[1] || "");
