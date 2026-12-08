@@ -268,7 +268,14 @@ function parseRaceProgram(html: string): Race[] {
     const number = Number(numberMatch[1]);
     const configMatch = [...before.matchAll(/<h3\b[^>]*class=["'][^"']*race-config[^"']*["'][^>]*>([\s\S]*?)<\/h3>/gi)].pop();
     const config = configMatch ? decode(configMatch[1]) : "";
-    const sixliStart = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,180}?bu\s*koşudan\s*başlar/i.test(decode(before.slice(-5000)));
+    // TJK prints the "1. 6'LI GANYAN Bu koşudan başlar" label
+    // immediately AFTER the runner table. Check both sides of this table,
+    // stopping at the next race heading so another leg cannot be misassigned.
+    const afterTable = html.slice(match.index! + tableHtml.length);
+    const nextHeadingAt = afterTable.search(/<h3\\b[^>]*class=["'][^"']*race-no/i);
+    const afterTableWindow = nextHeadingAt >= 0 ? afterTable.slice(0, nextHeadingAt) : afterTable.slice(0, 5000);
+    const sixliMarker = /(?:1|2)\\s*\\.?\\s*6\\s*['’]?\\s*l[ıi]\\s*ganyan[\\s\\S]{0,180}?bu\\s*koşudan\\s*başlar/i;
+    const sixliStart = sixliMarker.test(decode(before.slice(-5000))) || sixliMarker.test(decode(afterTableWindow));
     const runners: Runner[] = [];
     const rows = [...tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
     for (const rowMatch of rows) {
