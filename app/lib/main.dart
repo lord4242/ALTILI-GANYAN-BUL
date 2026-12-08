@@ -175,17 +175,6 @@ class _CouponPageState extends State<CouponPage> {
         venuesMessage = 'TJK programı alınamadı';
         loadingVenues = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          backgroundColor: panelLight,
-          content: const Text(
-            'TJK programı şu an geç yanıt veriyor. Biraz sonra tekrar dene.',
-            style: TextStyle(color: Colors.white),
-          ),
-        ),
-      );
     }
   }
 
@@ -216,25 +205,14 @@ class _CouponPageState extends State<CouponPage> {
             : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
         loadingRaces = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
         for (final leg in selections) { leg.clear(); }
-        racesMessage = 'Koşu verisi alınamadı';
+        racesMessage = 'Koşu verisi şu an alınamadı';
         loadingRaces = false;
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-          backgroundColor: panelLight,
-          content: const Text(
-            'Koşu verisi zamanında gelmedi. Tekrar deneyebilirsin.',
-            style: TextStyle(color: Colors.white),
-          ),
-        ),
-      );
     }
   }
 
