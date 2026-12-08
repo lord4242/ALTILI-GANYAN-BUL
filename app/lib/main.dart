@@ -426,21 +426,10 @@ class _CouponPageState extends State<CouponPage> {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: <Color>[Color(0xFF050B12), Color(0xFF101D2B), Color(0xFF26384A)],
-                ),
-              ),
-              child: const Align(
-                alignment: Alignment.centerRight,
-                child: Padding(
-                  padding: EdgeInsets.only(right: 4),
-                  child: Text('🏇', style: TextStyle(fontSize: 92)),
-                ),
-              ),
+            Image.asset(
+              kBannerRaceAsset,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(color: panelDark),
             ),
             const DecoratedBox(
               decoration: BoxDecoration(
