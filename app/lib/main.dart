@@ -284,8 +284,14 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted) return;
       setState(() {
         venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
-        selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'] == selectedVenueId)
-            ? selectedVenueId : venues.first['id'].toString());
+        final eligibleVenues = venues.where((e) => e['hasSixliProgram'] == true).toList();
+        final currentVenueIsEligible = venues.any((e) =>
+            e['id'].toString() == selectedVenueId && e['hasSixliProgram'] == true);
+        selectedVenueId = venues.isEmpty ? null : (currentVenueIsEligible
+            ? selectedVenueId
+            : (eligibleVenues.isNotEmpty
+                ? eligibleVenues.first['id'].toString()
+                : venues.first['id'].toString()));
         venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programı bulunamadı' : '${venues.length} TJK yarış merkezi';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
@@ -314,7 +320,12 @@ class _CouponPageState extends State<CouponPage> {
     final int requestId = ++_raceRequestId;
     final venueId = selectedVenueId;
     if (venueId == null) return;
-    if (mounted) setState(() { loadingRaces = true; racesMessage = 'Koşular yükleniyor'; });
+    if (mounted) setState(() {
+      loadingRaces = true;
+      racesMessage = 'Koşular yükleniyor';
+      raceRows = <Map<String, dynamic>>[];
+      sixliPools = <Map<String, dynamic>>[];
+    });
     try {
       final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
         queryParameters: <String, String>{'date': _isoDate(raceDate), 'venueId': venueId},
@@ -348,7 +359,8 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
-        racesMessage = 'Koşu verisi şu an alınamadı';
+        sixliPools = <Map<String, dynamic>>[];
+        racesMessage = 'Bu hipodromda doğrulanmış altılı program bulunamadı';
         loadingRaces = false;
       });
     }
@@ -431,6 +443,15 @@ class _CouponPageState extends State<CouponPage> {
 
   Future<void> generateCoupon() async {
     if (generatingCoupon) return;
+    final bool selectedPoolIsVerified = sixliPools.any((pool) =>
+        pool['sixliNumber'] == selectedSixliNumber &&
+        (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
+    if (!selectedPoolIsVerified) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Bu hipodromda doğrulanmış altılı program yok. Altılı programı bulunan hipodromu seç.'),
+      ));
+      return;
+    }
     if (budget <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçerli bir kupon bütçesi gir.')));
       return;
@@ -643,6 +664,7 @@ class _CouponPageState extends State<CouponPage> {
                       .map(
                         (Map<String, dynamic> venue) => DropdownMenuItem<String>(
                           value: venue['id'].toString(),
+                          enabled: venue['hasSixliProgram'] == true,
                           child: Row(
                             children: <Widget>[
                               const Icon(Icons.location_on_outlined, size: 12, color: Colors.white70),
@@ -652,7 +674,9 @@ class _CouponPageState extends State<CouponPage> {
                                   fit: BoxFit.scaleDown,
                                   alignment: Alignment.centerLeft,
                                   child: Text(
-                                    venue['name'].toString(),
+                                    venue['hasSixliProgram'] == true
+                                        ? venue['name'].toString()
+                                        : venue['name'].toString() + ' • Altılı yok',
                                     maxLines: 1,
                                     softWrap: false,
                                     style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
