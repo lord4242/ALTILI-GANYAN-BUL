@@ -110,6 +110,7 @@ class _CouponPageState extends State<CouponPage> {
   String? selectedVenueId;
   bool loadingVenues = false;
   bool loadingRaces = false;
+  int _raceRequestId = 0;
   String racesMessage = 'Koşu programı bekleniyor';
   String venuesMessage = 'TJK programı yükleniyor';
 
@@ -195,6 +196,7 @@ class _CouponPageState extends State<CouponPage> {
   }
 
   Future<void> _loadSelectedRaces() async {
+    final int requestId = ++_raceRequestId;
     final venueId = selectedVenueId;
     if (venueId == null) return;
     if (mounted) setState(() { loadingRaces = true; racesMessage = 'Koşular yükleniyor'; });
@@ -215,22 +217,20 @@ class _CouponPageState extends State<CouponPage> {
       if (rows.length != 6) {
         throw Exception('TJK 6\'lı ganyanın başlangıç koşusunu doğrulayamadı; yanlış ayaklar gösterilmedi.');
       }
-      if (!mounted) return;
+      if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
       setState(() {
         raceRows = rows;
         sixliPools = pools;
         if (selectedPool != null) selectedSixliNumber = (selectedPool['sixliNumber'] as num).toInt();
-        for (final leg in selections) { leg.clear(); }
         racesMessage = rows.isEmpty
             ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
             : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
         loadingRaces = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
-        for (final leg in selections) { leg.clear(); }
         racesMessage = 'Koşu verisi şu an alınamadı';
         loadingRaces = false;
       });
@@ -298,6 +298,7 @@ class _CouponPageState extends State<CouponPage> {
       setState(() {
         raceDate = picked;
         raceRows = <Map<String, dynamic>>[];
+        couponReady = false;
         for (final leg in selections) { leg.clear(); }
       });
       _loadVenues();
@@ -516,6 +517,7 @@ class _CouponPageState extends State<CouponPage> {
                       setState(() {
                         selectedVenueId = v;
                         raceRows = <Map<String, dynamic>>[];
+                        couponReady = false;
                         for (final leg in selections) { leg.clear(); }
                       });
                       _loadSelectedRaces();
