@@ -393,21 +393,7 @@ class _CouponPageState extends State<CouponPage> {
               _header(),
               const SizedBox(height: 8),
               _raceSelector(),
-              const SizedBox(height: 5),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: _openOfficialProgram,
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('Resmi TJK Programını Aç'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: goldBright,
-                    visualDensity: VisualDensity.compact,
-                    textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 5),
+              const SizedBox(height: 10),
               _budgetRow(),
               const SizedBox(height: 10),
               _couponCard(),
@@ -513,59 +499,8 @@ class _CouponPageState extends State<CouponPage> {
       ),
       child: Row(
         children: <Widget>[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              width: 32,
-              height: 32,
-              color: panelLight,
-              child: _assetOrIcon(
-                path: kTjkBadgeAsset,
-                fallbackIcon: Icons.flag_circle,
-                size: 32,
-                fit: BoxFit.cover,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
           Expanded(
-            flex: 4,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Text(
-                    'TJK Yarış Programı',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12, color: Colors.white),
-                  ),
-                  const SizedBox(height: 2),
-                  Row(
-                    children: <Widget>[
-                      Icon(Icons.circle, size: 7, color: providerConfigured ? green : orange),
-                      const SizedBox(width: 4),
-                      Text(
-                        loadingVenues ? 'TJK programı yükleniyor' : venuesMessage,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: providerConfigured ? green : orange,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            flex: 4,
+            flex: 1,
             child: Container(
               height: 34,
               padding: const EdgeInsets.symmetric(horizontal: 5),
@@ -621,7 +556,7 @@ class _CouponPageState extends State<CouponPage> {
           ),
           const SizedBox(width: 4),
           Expanded(
-            flex: 4,
+            flex: 1,
             child: InkWell(
               onTap: pickDate,
               borderRadius: BorderRadius.circular(9),
