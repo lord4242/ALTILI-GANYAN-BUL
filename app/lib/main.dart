@@ -419,90 +419,85 @@ class _CouponPageState extends State<CouponPage> {
   }
 
   Widget _header() {
-    return Container(
-      height: 112,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color(0xFF1A2A3D),
-            Color(0xFF0A131E),
-            Color(0xFF050A11),
-          ],
-        ),
-        border: Border.all(color: borderCol, width: 1.1),
-      ),
-      child: Row(
-        children: <Widget>[
-          SizedBox(
-            width: 58,
-            height: 68,
-            child: _assetOrIcon(
-              path: kLogoHorseAsset,
-              fallbackIcon: Icons.pets,
-              size: 64,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(15),
+      child: SizedBox(
+        height: 138,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            Image.asset(kBannerRaceAsset, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => Container(color: panelDark)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: <Color>[
+                    Color(0xF500050A),
+                    Color(0xE600070D),
+                    Color(0x9900070D),
+                    Color(0x1000070D),
+                  ],
+                  stops: <double>[0, .48, .70, 1],
+                ),
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: const <Widget>[
-                  Text(
-                    'ALTILI GANYAN',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w900,
-                      fontStyle: FontStyle.italic,
-                      color: goldBright,
-                      letterSpacing: -0.4,
+            Positioned(
+              left: 9,
+              top: 13,
+              bottom: 13,
+              child: Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: 57,
+                    height: 76,
+                    child: _assetOrIcon(
+                      path: kLogoHorseAsset,
+                      fallbackIcon: Icons.pets,
+                      size: 57,
                     ),
                   ),
-                  SizedBox(height: 2),
-                  Text(
-                    'Sürpriz Avcısı!',
-                    maxLines: 1,
-                    softWrap: false,
-                    style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                      fontStyle: FontStyle.italic,
-                      color: Colors.white,
-                    ),
+                  const SizedBox(width: 4),
+                  const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        'ALTILI GANYAN',
+                        style: TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w900,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.white,
+                          letterSpacing: -.6,
+                        ),
+                      ),
+                      Text(
+                        'Sürpriz Avcısı!',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          fontStyle: FontStyle.italic,
+                          color: Colors.white,
+                        ),
+                      ),
+                      SizedBox(height: 3),
+                      SizedBox(
+                        width: 112,
+                        child: Divider(
+                          color: Color(0xFFFF334B),
+                          thickness: 2.5,
+                          height: 4,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: 92,
-              height: 92,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: borderCol),
-                color: panelDark,
-              ),
-              child: _assetOrIcon(
-                path: kBannerRaceAsset,
-                fallbackIcon: Icons.emoji_events,
-                size: 92,
-                fit: BoxFit.cover,
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
