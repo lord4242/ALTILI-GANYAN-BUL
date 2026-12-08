@@ -27,14 +27,19 @@ function dateToTjk(value: string): string | null {
 }
 
 async function getTjkVenues(date: string): Promise<Venue[]> {
-  // TJK's date-filtered page can time out at the edge. Fetch the lightweight
-  // daily-program page without a date query, then apply the requested date
-  // to each official venue URL discovered in its rendered navigation.
+  // TJK publishes the same official daily programme through several
+  // first-party page sections. Try those official pages in sequence because
+  // one section can reject or fail while another remains available.
+  const dailyPages = [
+    "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
+    "https://www.tjk.org/TR/Yetistiricilik/Info/Page/GunlukYarisProgrami",
+    "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami",
+  ];
   let html = "";
   let lastError = "TJK yanıt vermedi.";
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (const page of dailyPages) {
     try {
-      const dailyUrl = new URL(TJK_DAILY_DATA);
+      const dailyUrl = new URL(page);
       dailyUrl.searchParams.set("Era", "today");
       dailyUrl.searchParams.set("QueryParameter_Tarih", date);
       const response = await fetch(dailyUrl.toString(), {
@@ -42,30 +47,30 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
           Accept: "text/html,application/xhtml+xml",
           "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
           "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
+          "Referer": "https://www.tjk.org/",
           "Cache-Control": "no-cache",
         },
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.timeout(12000),
         cf: { cacheTtl: 60, cacheEverything: true },
       });
       if (!response.ok) {
-        lastError = "TJK HTTP " + response.status;
+        lastError = "TJK HTTP " + response.status + " (" + new URL(page).pathname + ")";
         continue;
       }
-      html = await response.text();
-      if (html.length > 1000) break;
+      const candidate = await response.text();
+      if (candidate.length > 1000) {
+        html = candidate;
+        break;
+      }
       lastError = "TJK boş/eksik sayfa döndürdü.";
     } catch (error) {
       lastError = error instanceof Error ? error.message : "TJK isteği zaman aşımına uğradı.";
     }
   }
   if (html.length <= 1000) throw new Error(lastError);
+
   const found = new Map<string, Venue>();
-  // TJK'nin o gün yayımladığı tüm yarış merkezlerini dinamik al.
-  // Sabit il listesi kullanma: yeni/geri dönen Türkiye hipodromları kaybolmasın.
-  const normalizeCity = (value: string) => value.toLocaleLowerCase("tr-TR")
-    .replace(/ı/g, "i").replace(/ş/g, "s").replace(/ğ/g, "g")
-    .replace(/ü/g, "u").replace(/ö/g, "o").replace(/ç/g, "c").trim();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/YarisSever\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/[^"']*\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
     try {
