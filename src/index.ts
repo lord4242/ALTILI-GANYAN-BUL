@@ -720,6 +720,38 @@ export default {
           if (removeLeg < 0) break;
           trimmed[removeLeg].pop();
         }
+        // If the initial Gemini selections are below budget, expand the coupon
+        // with the strongest remaining TJK runners. Never exceed the requested
+        // column budget; do not add runners with no usable performance score.
+        const budget = body.budget ?? 0;
+        const candidatePools = targetRaces.map((race, index) => {
+          const selected = new Set(trimmed[index].map(h => h.number));
+          return race.runners
+            .map(runner => ({ ...runner, score: scoreRunner(runner) }))
+            .filter(runner => !selected.has(runner.number) && runner.score > 0)
+            .sort((a, b) => b.score - a.score);
+        });
+        while (true) {
+          const currentCombinations = trimmed.reduce((n, h) => n * h.length, 1);
+          let bestLeg = -1;
+          let bestScore = Number.NEGATIVE_INFINITY;
+          for (let i = 0; i < trimmed.length; i++) {
+            const candidate = candidatePools[i][0];
+            if (!candidate) continue;
+            const nextCost = currentCombinations * (trimmed[i].length + 1) / trimmed[i].length * unitCost;
+            if (nextCost > budget) continue;
+            if (candidate.score > bestScore) {
+              bestScore = candidate.score;
+              bestLeg = i;
+            }
+          }
+          if (bestLeg < 0) break;
+          const candidate = candidatePools[bestLeg].shift()!;
+          trimmed[bestLeg].push({
+            number: candidate.number, name: candidate.name, score: candidate.score,
+            agf: candidate.agf, odds: candidate.odds, recentForm: candidate.recentForm
+          });
+        }
         const combinations = trimmed.reduce((n, h) => n * h.length, 1);
         if (combinations * unitCost > (body.budget ?? 0)) {
           return json({ ok: false, error: "BUDGET_TOO_LOW", minimumCost: unitCost, message: "En az bir kolonun tutarı bütçeyi aşıyor." }, 400);
