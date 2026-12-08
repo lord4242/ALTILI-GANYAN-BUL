@@ -32,7 +32,7 @@ jobs:
               closing = content.find(">", opening)
               if opening < 0 or closing < 0:
                   raise SystemExit("Android manifest opening tag not found")
-              content = content[:closing + 1] + "\\n" + permission + content[closing + 1:]
+              content = content[:closing + 1] + "\n" + permission + content[closing + 1:]
               manifest.write_text(content)
           print("INTERNET permission present in release manifest")
           PY
