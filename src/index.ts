@@ -345,7 +345,7 @@ function buildFallbackPick(race: Race): AiPick | null {
   };
 }
 
-type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string };
+type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string; banker?: boolean };
 type ResearchSource = { id: string; name: string; url: string; role: string };
 type ResearchResult = { id: string; name: string; status: "read" | "unavailable" | "stale_or_unmatched"; excerpt?: string; error?: string };
 const RESEARCH_SOURCES: ResearchSource[] = [
@@ -449,8 +449,8 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     "Yabancı yarışlarda veri azsa belirsizliği açıkça belirt; at adı benzerliğinden kimlik eşleştirmesi yapma, aynı at olduğu kesinleşmeden istatistik aktarma.",
     "Favori dışında sürpriz adaylarını da araştır: form, sınıf, pist/mesafe uyumu, kilo, kulvar ve doğrulanmış jokey/at performansını tart. Sürpriz seçimi gerekçeli olsun; sırf farklı olsun diye zayıf at ekleme.",
     "Dış kaynak yorumlarını yalnızca tarih, yarış merkezi/ülke ve at eşleşmesi doğrulanıyorsa kullan; aynı görüşü birden çok sitede görmek bağımsız kanıt değildir.",
-    "Altılı altı ayağın her biri için 1-6 at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
-    'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1,3],"reason":"kısa gerekçe"}]}',
+    "Altılı altı ayağın her biri için 1-6 at seç. Bir ayakta tek bir at açık biçimde öne çıkıyorsa ve TJK verileri bunu güçlü şekilde destekliyorsa yalnızca o atı seç; sırf kuponu büyütmek için yanına at ekleme. Böyle bir tek at seçimini banker:true olarak işaretle. Tek atı ancak belirgin üstünlük ve yeterli veri varsa kullan; emin değilsen birden fazla at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
+    'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1],"banker":true,"reason":"kısa gerekçe"}]}. Banker yalnızca gerçekten güçlü tek at varsa true olsun.',
     JSON.stringify({ date, venue, officialTjkRaces: raceData, externalResearch: researchContext })
   ].join("\n\n");
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
@@ -474,7 +474,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     const race = races.find(r => r.number === pick.raceNumber);
     if (!race || !Array.isArray(pick.horseNumbers)) continue;
     const numbers = [...new Set(pick.horseNumbers.map(Number).filter(n => race.runners.some(h => h.number === n)))].slice(0, 3);
-    if (numbers.length) validated.push({ raceNumber: race.number, horseNumbers: numbers, reason: String(pick.reason || "Verilen yarış verilerine göre değerlendirildi.").slice(0, 240) });
+    if (numbers.length) validated.push({ raceNumber: race.number, horseNumbers: numbers, banker: pick.banker === true && numbers.length === 1, reason: String(pick.reason || "Verilen yarış verilerine göre değerlendirildi.").slice(0, 240) });
   }
   return validated.length ? validated : null;
 }
