@@ -60,7 +60,7 @@ jobs:
               except urllib.error.HTTPError as exc:
                   print("HTTP ERROR", exc.code, url)
                   print("Response headers:", dict(exc.headers))
-                  print("Response body:", exc.read().decode(errors="replace")[:1500])
+                  print("Response body:", exc.read().decode(errors="replace")[:7000])
                   raise
           print("Checking Worker health...")
           health = call(base + "/health")
