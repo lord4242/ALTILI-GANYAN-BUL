@@ -479,7 +479,7 @@ export default {
           const detail = (await response.text()).slice(0, 500);
           return json({ ok: false, aiConnected: false, model, httpStatus: response.status, error: "GEMINI_API_ERROR", detail, latencyMs: Date.now() - startedAt }, 502);
         }
-        const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] } };
+        const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
         const answer = result.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("").trim() || "";
         if (!answer) return json({ ok: false, aiConnected: false, model, error: "GEMINI_EMPTY_RESPONSE", latencyMs: Date.now() - startedAt }, 502);
         return json({ ok: true, aiConnected: true, model, response: answer, latencyMs: Date.now() - startedAt, timestamp: new Date().toISOString() });
