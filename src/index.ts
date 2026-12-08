@@ -449,7 +449,10 @@ export default {
               signal: AbortSignal.timeout(15000),
             });
             if (programResponse.ok) races = parseRaceProgram(await programResponse.text());
-            if (races.length === 0) races = await fetchAndParseTjkPdf(selected[0]);
+            if (races.length < 6) {
+              const pdfRaces = await fetchAndParseTjkPdf(selected[0]);
+              if (pdfRaces.length > races.length) races = pdfRaces;
+            }
           } catch { /* Structured data remains unavailable if TJK cannot be read. */ }
         }
         return json({
@@ -485,7 +488,10 @@ export default {
         });
         if (!response.ok) return json({ ok: false, error: "TJK_PROGRAM_FETCH_FAILED", message: "TJK program sayfası okunamadı." }, 503);
         let races = parseRaceProgram(await response.text());
-        if (races.length === 0) races = await fetchAndParseTjkPdf(await enrichVenueProgram(venue));
+        if (races.length < 6) {
+          const pdfRaces = await fetchAndParseTjkPdf(await enrichVenueProgram(venue));
+          if (pdfRaces.length > races.length) races = pdfRaces;
+        }
         if (races.length < 6 || races.some(r => r.runners.length === 0))
           return json({ ok: false, error: "RACE_DATA_NOT_PARSED", message: "TJK koşu/at tablosu güvenilir biçimde ayrıştırılamadı; tahmin üretilmedi." }, 503);
         const sixliStartIndex = races.findIndex(r => r.sixliStart);
