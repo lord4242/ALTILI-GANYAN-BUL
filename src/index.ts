@@ -712,7 +712,12 @@ export default {
         if (!requestedId) {
           // Put venues with verified future race times first; keep unknown
           // schedules visible rather than incorrectly marking them completed.
-          const statuses = await Promise.all(venues.map(venue => getVenueRaceStatus(venue)));
+          const statuses: (Venue & { hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number })[] = [];
+          // Limit parallel TJK requests to avoid overwhelming the public site.
+          for (let i = 0; i < venues.length; i += 4) {
+            const batch = await Promise.all(venues.slice(i, i + 4).map(venue => getVenueRaceStatus(venue)));
+            statuses.push(...batch);
+          }
           selected = statuses.sort((a, b) => {
             if (a.hasUpcomingRaces !== b.hasUpcomingRaces) return a.hasUpcomingRaces ? -1 : 1;
             if (a.nextRaceTime && b.nextRaceTime) return a.nextRaceTime.localeCompare(b.nextRaceTime);
