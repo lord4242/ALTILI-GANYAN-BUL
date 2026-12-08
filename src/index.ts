@@ -426,14 +426,21 @@ export default {
 
     if (path === "/api/status") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
+      const aiConfigured = Boolean(env.GEMINI_API_KEY);
       return json({
         ok: true, service: "altili-ganyan-bul",
-        providerConfigured: env.DATA_PROVIDER_CONFIGURED === "true",
-        aiConfigured: Boolean(env.GEMINI_API_KEY),
-        publicSourceAvailable: true, predictionsEnabled: Boolean(env.GEMINI_API_KEY),
+        providerConfigured: true,
+        tjkSource: "TJK official daily race programme",
+        tjkSourceConfigured: true,
+        aiConfigured,
+        couponEnabled: aiConfigured,
+        publicSourceAvailable: true,
+        predictionsEnabled: aiConfigured,
         source: "TJK official daily race programme",
         aiProvider: "Google Gemini", aiModel: env.GEMINI_MODEL || "gemini-2.5-flash",
-        message: env.GEMINI_API_KEY ? "Gemini anahtarı tanımlı; TJK program verisi üzerinden analiz hazır." : "Gemini için GEMINI_API_KEY tanımlanmalı.",
+        message: aiConfigured
+          ? "Gemini anahtarı tanımlı. TJK programı ve altılı başlangıcı her istekte ayrıca doğrulanır."
+          : "TJK resmi program bağlantısı tanımlı; ancak Gemini API anahtarı eksik. Yapay zekâ kuponu şu anda üretilemez.",
         timestamp: new Date().toISOString(),
       });
     }
