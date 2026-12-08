@@ -44,7 +44,6 @@ jobs:
         working-directory: app
         run: flutter analyze --no-fatal-infos
       - name: Live TJK and Gemini integration test
-        continue-on-error: true
         run: |
           python3 - <<'PY'
           import datetime, json, urllib.request, urllib.error
