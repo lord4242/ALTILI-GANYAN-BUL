@@ -339,7 +339,7 @@ async function fetchResearchSources(date: string, venue: string, races: Race[]):
     try {
       const response = await fetch(source.url, {
         headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)", "Accept-Language": "tr-TR,tr;q=0.9" },
-        signal: AbortSignal.timeout(6500),
+        signal: AbortSignal.timeout(2500),
       });
       if (!response.ok) return { id: source.id, name: source.name, status: "unavailable" as const, error: "HTTP " + response.status };
       const text = htmlToResearchText(await response.text());
@@ -398,7 +398,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
     }),
-    signal: AbortSignal.timeout(25000)
+    signal: AbortSignal.timeout(14000)
   });
   if (!response.ok) throw new Error("Gemini API HTTP " + response.status);
   const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
