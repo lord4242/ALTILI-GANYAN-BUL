@@ -166,33 +166,13 @@
       "trust_rule": "Independent site, not TJK; its own AI predictions are a separate opinion and must be attributed.",
       "automatedIngestion": false,
       "accessReview": "pending"
-    },
-    {
-      "order": 8,
-      "id": "simitci_altili",
-      "name": "Simitci Altılı",
-      "url": "https://simitcialtili.com/",
-      "integration": "public_page_best_effort",
-      "role": "published_ai_coupon_and_commentary_reference",
-      "observed_public_content": [
-        "daily_ai_coupons",
-        "race_comments",
-        "performance_analysis"
-      ],
-      "use_for": [
-        "independent_model_comparison",
-        "surprise_pick_research"
-      ],
-      "trust_rule": "Yalnızca aynı tarih ve şehirle eşleşen açık sayfa içeriğini kullan; ücretli/oturum gerektiren içeriği aşma ve erişilemiyorsa kaynak başarısız olarak bildir.",
-      "automatedIngestion": true,
-      "accessReview": "public_page_only_no_auth_or_bypass"
     }
   ],
   "excluded_sources": [
     "e-Bayi",
     "TJK official site as a separate duplicate entry"
   ],
-  "important": "TJK resmi programı birincil kaynaktır. Kupon isteğinde yedi bağımsız sitenin yalnızca herkese açık sayfaları denenir; tarih ve şehir eşleşmeyen, erişilemeyen veya oturum/ödeme isteyen içerik analiz dışı kalır. Kaynakların okunması her istekte ayrıca raporlanır.",
+  "important": "Sıra: önce TJK resmi programı; ardından yalnızca kullanıcının belirlediği altı bağımsız kaynak: Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner ve TJK Bülten. Linklerin kayıtlı olması otomatik veri alındığı anlamına gelmez. Her kaynağın erişimi, aynı tarih/şehir içeriği ve izin verilen kullanım biçimi doğrulanmadan analizde kullanıldığı söylenemez.",
   "analysis_policy": {
     "canonicalFacts": "TJK official race program and published results take precedence for race identity, declarations and outcomes.",
     "sourceSeparation": "Separate verified facts, market indicators (AGF/odds), human commentary and third-party model predictions.",
@@ -207,7 +187,7 @@
     ],
     "conflictHandling": "Do not silently merge conflicting values. Prefer latest official TJK data for official facts and retain conflicting third-party values with provenance.",
     "consensus": "Use agreement between independent opinions as one analysis signal only; do not count mirrored TJK-derived data as independent evidence.",
-    "permissions": "Yalnızca herkese açık sayfalar normal HTTP isteğiyle okunur. Oturum, ödeme duvarı, CAPTCHA, robots kısıtı veya erişim engeli aşılmaz. Site koşulları otomatik erişime izin vermiyorsa entegrasyon kapatılır.",
+    "permissions": "Yalnızca herkese açık sayfalar, erişim ve site koşulları izin veriyorsa okunur. Oturum, ödeme duvarı, CAPTCHA, robots kısıtı veya erişim engeli aşılmaz.",
     "predictionSafety": "Never invent missing runners, statistics, odds or results. Do not enable coupon generation until the structured data pipeline is validated and historically backtested."
   }
 }
