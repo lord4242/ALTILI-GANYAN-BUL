@@ -417,8 +417,11 @@ export default {
         return json({
           ok: true, generated: true, method: aiPicks ? "ai_with_validated_tjk_data" : "transparent_form_agf_handicap_odds_score",
           aiUsed: Boolean(aiPicks), aiError,
-          disclaimer: "TJK resmi programı temel alındı; tarih/şehir eşleşmesi doğrulanan açık kaynak yorumları karşılaştırıldı. Tahmin garantisi değildir.",
-          source: "TJK + bağımsız araştırma", sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
+          disclaimer: research.results.some(r => r.status === "read")
+            ? "TJK resmi programı esas alındı; yalnızca aynı tarih, hipodrom ve en az iki at adı eşleşen açık kaynak içerikleri karşılaştırıldı. Tahmin garantisi değildir."
+            : "TJK resmi programı ve Gemini analizi kullanıldı; altı harici kaynaktan hiçbiri aynı tarih, hipodrom ve at adlarıyla doğrulanamadı. Tahmin garantisi değildir.",
+          source: research.results.some(r => r.status === "read") ? "TJK + doğrulanmış açık kaynaklar" : "TJK + Gemini",
+          sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
           date: isoDate, venue: venue.name, legs: finalLegs,
           combinations, unitCost, totalCost: combinations * unitCost,
           budget: body.budget,
