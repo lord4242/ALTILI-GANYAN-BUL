@@ -52,10 +52,17 @@ function raceTimeMinutes(value: string | null): number | null {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 }
 
-async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
-  hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number;
-  hasSixliProgram: boolean;
-}> {
+function completeSixliCount(races: Race[]): number {
+  return [1, 2].filter(number => {
+    const start = races.findIndex(race => race.sixliNumber === number);
+    return start >= 0 && start + 6 <= races.length &&
+      races.slice(start, start + 6).every((race, index) =>
+        race.runners.length > 0 && race.number === races[start].number + index);
+  }).length;
+}
+
+async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
+  let races: Race[] = [];
   try {
     const response = await fetch(venue.url, {
       headers: {
@@ -64,26 +71,42 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
         "Accept-Language": "tr-TR,tr;q=0.9",
         Referer: "https://www.tjk.org/",
       },
-      signal: AbortSignal.timeout(9000),
+      signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw new Error("TJK " + response.status);
-    const races = parseRaceProgram(await response.text());
+    if (response.ok) races = parseRaceProgram(await response.text());
+  } catch { /* Try the official PDF below. */ }
+
+  // HTML can contain the first sixli while omitting the second.
+  // Check the official PDF unless both sixli programmes are complete.
+  if (completeSixliCount(races) < 2 || races.length < 6) {
+    const enriched = venue.programPdfUrl ? venue : await enrichVenueProgram(venue);
+    const pdfRaces = await fetchAndParseTjkPdf(enriched);
+    if (completeSixliCount(pdfRaces) > completeSixliCount(races) ||
+        (completeSixliCount(pdfRaces) === completeSixliCount(races) && pdfRaces.length > races.length)) {
+      races = pdfRaces;
+    }
+  }
+  return races;
+}
+
+async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
+  hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number;
+  hasSixliProgram: boolean;
+}> {
+  try {
+    const enriched = await enrichVenueProgram(venue);
+    const races = await fetchVenueRaces(enriched);
     const clock = getIstanbulClockMinutes();
     const upcoming = races
       .map(race => ({ race, minutes: raceTimeMinutes(race.time) }))
       .filter(item => item.minutes !== null && item.minutes >= clock)
       .sort((a, b) => a.minutes! - b.minutes!);
-    const hasSixliProgram = [1, 2].some(number => {
-      const start = races.findIndex(race => race.sixliNumber === number);
-      return start >= 0 && start + 6 <= races.length &&
-        races.slice(start, start + 6).every(race => race.runners.length > 0);
-    });
     return {
-      ...venue,
+      ...enriched,
       hasUpcomingRaces: upcoming.length > 0,
       nextRaceTime: upcoming[0]?.race.time ?? null,
       upcomingRaceCount: upcoming.length,
-      hasSixliProgram,
+      hasSixliProgram: completeSixliCount(races) > 0,
     };
   } catch {
     // Unknown status stays visible after meetings with verified upcoming races,
@@ -756,15 +779,7 @@ export default {
         if (requestedId) {
           selected = [await enrichVenueProgram(selected[0])];
           try {
-            const programResponse = await fetch(selected[0].url, {
-              headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)", "Accept-Language": "tr-TR,tr;q=0.9" },
-              signal: AbortSignal.timeout(15000),
-            });
-            if (programResponse.ok) races = parseRaceProgram(await programResponse.text());
-            if (races.length < 6 || !races.some(r => r.sixliStart)) {
-              const pdfRaces = await fetchAndParseTjkPdf(selected[0]);
-              if (pdfRaces.length > races.length || (pdfRaces.some(r => r.sixliStart) && !races.some(r => r.sixliStart))) races = pdfRaces;
-            }
+            races = await fetchVenueRaces(selected[0]);
           } catch { /* Structured data remains unavailable if TJK cannot be read. */ }
         }
         return json({
@@ -809,16 +824,8 @@ export default {
         const scanErrors: string[] = [];
         for (const candidateVenue of candidateVenues) {
           try {
-            const response = await fetch(candidateVenue.url, {
-              headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
-              signal: AbortSignal.timeout(18000),
-            });
-            if (!response.ok) { scanErrors.push(candidateVenue.name + ": HTTP " + response.status); continue; }
-            let parsed = parseRaceProgram(await response.text());
-            if (parsed.length < 6 || !parsed.some(r => r.sixliStart)) {
-              const pdfRaces = await fetchAndParseTjkPdf(await enrichVenueProgram(candidateVenue));
-              if (pdfRaces.length > parsed.length || (pdfRaces.some(r => r.sixliStart) && !parsed.some(r => r.sixliStart))) parsed = pdfRaces;
-            }
+            const parsed = await fetchVenueRaces(candidateVenue);
+            if (parsed.length < 6) { scanErrors.push(candidateVenue.name + ": TJK koşu tablosu okunamadı"); continue; }
             const startIndex = parsed.findIndex(r => r.sixliNumber === selectedSixliNumber);
             if (parsed.length < 6 || parsed.some(r => r.runners.length === 0) || startIndex < 0 || startIndex + 6 > parsed.length) {
               scanErrors.push(candidateVenue.name + ": program/6'lı doğrulanamadı");
