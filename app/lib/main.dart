@@ -300,9 +300,9 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted) return;
       setState(() {
         venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
-        final eligibleVenues = venues.where((e) => e['hasSixliProgram'] == true).toList();
+        final eligibleVenues = venues.where((e) => e['hasSixliProgram'] != false).toList();
         final currentVenueIsEligible = venues.any((e) =>
-            e['id'].toString() == selectedVenueId && e['hasSixliProgram'] == true);
+            e['id'].toString() == selectedVenueId && e['hasSixliProgram'] != false);
         selectedVenueId = venues.isEmpty ? null : (currentVenueIsEligible
             ? selectedVenueId
             : (eligibleVenues.isNotEmpty
@@ -752,7 +752,7 @@ class _CouponPageState extends State<CouponPage> {
                   itemBuilder: (itemContext, index) {
                     final venue = venues[index];
                     final String id = venue['id'].toString();
-                    final bool available = venue['hasSixliProgram'] == true;
+                    final bool available = venue['hasSixliProgram'] != false;
                     final bool selected = id == selectedVenueId;
                     return ListTile(
                       dense: true,
