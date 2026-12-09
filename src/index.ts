@@ -538,7 +538,7 @@ async function fetchResearchSources(date: string, venue: string, races: Race[]):
     .map(r => "KAYNAK: " + r.name + "\n" + r.excerpt).join("\n\n").slice(0, 30000);
   return { results: results.map(({ excerpt, ...meta }) => meta), context };
 }
-async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string, scenario: RiskScenario): Promise<AiPick[] | null> {
+async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string, scenario: RiskScenario, analysisMode: "sixli" | "all" = "sixli"): Promise<AiPick[] | null> {
   if (!env.GEMINI_API_KEY) return null;
   const model = getGeminiModel(env);
   const raceData = races.map((race) => ({
@@ -560,7 +560,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     "Kupon risk stratejisi: safe güçlü favori/veri güveni; balanced favori-sürpriz dengesi; surprise gerekçeli yüksek oranlı alternatiflere daha fazla ağırlık. Sırf farklı olsun diye zayıf at seçme.",
     "Favori dışında sürpriz adaylarını da araştır: form, sınıf, pist/mesafe uyumu, kilo, kulvar ve doğrulanmış jokey/at performansını tart. Sürpriz seçimi gerekçeli olsun; sırf farklı olsun diye zayıf at ekleme.",
     "Dış kaynak yorumlarını yalnızca tarih, yarış merkezi/ülke ve at eşleşmesi doğrulanıyorsa kullan; aynı görüşü birden çok sitede görmek bağımsız kanıt değildir.",
-    "Altılı altı ayağın her biri için 1-6 at seç. Bir ayakta tek bir at açık biçimde öne çıkıyorsa ve TJK verileri bunu güçlü şekilde destekliyorsa yalnızca o atı seç; sırf kuponu büyütmek için yanına at ekleme. Böyle bir tek at seçimini banker:true olarak işaretle. Tek atı ancak belirgin üstünlük ve yeterli veri varsa kullan; emin değilsen birden fazla at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
+    analysisMode === "all" ? "Programdaki HER koşuyu ayrı ayrı analiz et. Her koşu için 1-3 at öner; favori ve sürpriz adaylarını gerekçelendir, güven düzeyini belirt. Altılıyla sınırlama; altılı dışında kalan koşuları da mutlaka dahil et. Sadece bu TJK programında listelenen koşu numaralarını döndür." : "Altılı altı ayağın her biri için 1-6 at seç. Bir ayakta tek bir at açık biçimde öne çıkıyorsa ve TJK verileri bunu güçlü şekilde destekliyorsa yalnızca o atı seç; sırf kuponu büyütmek için yanına at ekleme. Böyle bir tek at seçimini banker:true olarak işaretle. Tek atı ancak belirgin üstünlük ve yeterli veri varsa kullan; emin değilsen birden fazla at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
     'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1],"banker":true,"reason":"kısa gerekçe"}]}. Banker yalnızca gerçekten güçlü tek at varsa true olsun.',
     JSON.stringify({ date, venue, riskScenario: scenario, officialTjkRaces: raceData, externalResearch: researchContext })
   ].join("\n\n");
@@ -811,6 +811,52 @@ export default {
       }
     }
 
+    if (path === "/api/analyze-races") {
+      if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
+      try {
+        const body = await request.json() as { date?: string; venueId?: string; scenario?: string };
+        const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
+        if (!dateToTjk(isoDate) || !body.venueId) return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih ve hipodrom gerekli." }, 400);
+        const venues = await getTjkVenues(dateToTjk(isoDate)!);
+        const venue = venues.find(item => item.id === body.venueId);
+        if (!venue) return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Hipodrom bu tarihin TJK programında bulunamadı." }, 404);
+        const races = await fetchVenueRaces(venue);
+        if (!races.length) return json({ ok: false, error: "RACE_DATA_UNAVAILABLE", message: "TJK programından analiz edilebilir koşu verisi alınamadı." }, 503);
+        const scenario = normalizeScenario(body.scenario);
+        const domestic = isDomesticVenue(venue.name);
+        const research = domestic ? await fetchResearchSources(isoDate, venue.name, races) : { results: [] as ResearchResult[], context: "" };
+        let aiPicks: AiPick[] | null = null;
+        let aiError: string | null = null;
+        try { aiPicks = await getAiPicks(env, isoDate, venue.name, races, research.context, scenario, "all"); }
+        catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
+        const byRace = new Map((aiPicks ?? []).map(pick => [pick.raceNumber, pick]));
+        const analyses = races.map(race => {
+          const pick = byRace.get(race.number);
+          const fallback = pick ? null : buildFallbackPick(race);
+          const selected = pick ?? fallback;
+          return {
+            raceNumber: race.number, title: race.title, time: race.time,
+            distance: race.distance, surface: race.surface,
+            aiUsed: Boolean(pick), reason: selected?.reason ?? "Yeterli doğrulanmış performans verisi bulunamadı; tahmin üretilmedi.",
+            horses: selected ? race.runners.filter(h => selected.horseNumbers.includes(h.number)).map(h => ({
+              number: h.number, name: h.name, jockey: h.jockey, weight: h.weight,
+              draw: h.draw, handicap: h.handicap, agf: h.agf, odds: h.odds, recentForm: h.recentForm,
+            })) : [],
+            dataStatus: race.runners.length ? "TJK programından okundu" : "At verisi eksik",
+          };
+        });
+        return json({
+          ok: true, date: isoDate, venue: venue.name, source: "TJK resmi günlük yarış programı",
+          raceCount: races.length, analyzedCount: analyses.filter(item => item.horses.length > 0).length,
+          aiRaceCount: analyses.filter(item => item.aiUsed).length, aiError,
+          disclaimer: "Öneriler tahmin niteliğindedir, garanti değildir. TJK'da bulunmayan bilgiler uydurulmamıştır.",
+          analyses,
+        });
+      } catch (error) {
+        return json({ ok: false, error: "RACE_ANALYSIS_FAILED", message: error instanceof Error ? error.message : "Koşu analizi başarısız." }, 503);
+      }
+    }
+
     if (path === "/coupon") {
       if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       try {
@@ -997,6 +1043,6 @@ export default {
         return json({ ok: false, error: "COUPON_PIPELINE_FAILED", message: error instanceof Error ? error.message : "Kupon analizi başarısız." }, 503);
       }
     }
-    return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/ai-check", "/api/races", "/coupon"] }, 404);
+    return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/ai-check", "/api/races", "/api/analyze-races", "/coupon"] }, 404);
   },
 };
