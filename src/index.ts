@@ -662,6 +662,7 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   const candidates = [
     original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
     original.replace(/\.pdf$/i, "-TR.pdf"),
+    original.replace(/-TR\.pdf$/i, ".pdf"),
     original,
   ].filter((value, index, all) => all.indexOf(value) === index);
   for (const pdfUrl of candidates) {
@@ -695,7 +696,7 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
       let current: Race | null = null;
       const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
       for (const line of lines) {
-        const heading = line.match(/(?:^|\s)(\d{1,2})\s*\.?\s*Koşu\b/i);
+        const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i);
         if (heading) {
           if (current && current.runners.length) races.push(current);
           const n = Number(heading[1]);
