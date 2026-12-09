@@ -237,6 +237,7 @@ class _CouponPageState extends State<CouponPage> {
   bool loadingVenues = false;
   bool loadingRaces = false;
   int _raceRequestId = 0;
+  int _analysisRequestId = 0;
   String racesMessage = 'Koşu programı bekleniyor';
   String venuesMessage = 'TJK programı yükleniyor';
 
@@ -391,7 +392,7 @@ class _CouponPageState extends State<CouponPage> {
         });
         return;
       }
-      if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
+      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
       setState(() {
         raceRows = rows;
         sixliPools = pools;
@@ -404,7 +405,7 @@ class _CouponPageState extends State<CouponPage> {
       });
       unawaited(_persistSavedCoupons());
     } catch (error) {
-      if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
+      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
@@ -416,6 +417,9 @@ class _CouponPageState extends State<CouponPage> {
 
   Future<void> analyzeAllRaces() async {
     if (analyzingAllRaces || selectedVenueId == null) return;
+    final int requestId = ++_analysisRequestId;
+    final String requestedDate = _isoDate(raceDate);
+    final String requestedVenueId = selectedVenueId!;
     setState(() {
       analyzingAllRaces = true;
       allRaceAnalyses = <Map<String, dynamic>>[];
@@ -426,8 +430,8 @@ class _CouponPageState extends State<CouponPage> {
         Uri.parse('$apiBaseUrl/api/analyze-races'),
         headers: const {'Content-Type': 'application/json'},
         body: jsonEncode({
-          'date': _isoDate(raceDate),
-          'venueId': selectedVenueId,
+          'date': requestedDate,
+          'venueId': requestedVenueId,
           'scenario': 'balanced',
         }),
       ).timeout(const Duration(seconds: 90));
@@ -438,7 +442,7 @@ class _CouponPageState extends State<CouponPage> {
       final results = (data['analyses'] as List<dynamic>? ?? <dynamic>[])
           .map((dynamic item) => Map<String, dynamic>.from(item as Map))
           .toList();
-      if (!mounted) return;
+      if (!mounted || requestId != _analysisRequestId || requestedDate != _isoDate(raceDate) || requestedVenueId != selectedVenueId) return;
       setState(() {
         allRaceAnalyses = results;
         allRaceAnalysisMessage =
@@ -447,7 +451,7 @@ class _CouponPageState extends State<CouponPage> {
         analyzingAllRaces = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _analysisRequestId || requestedDate != _isoDate(raceDate) || requestedVenueId != selectedVenueId) return;
       setState(() {
         allRaceAnalysisMessage = 'Analiz yapılamadı: $error';
         analyzingAllRaces = false;
@@ -597,6 +601,7 @@ class _CouponPageState extends State<CouponPage> {
       setState(() {
         _saveActiveSelections();
         raceDate = picked;
+        _analysisRequestId++;
         selectedSixliNumber = 1;
         raceRows = <Map<String, dynamic>>[];
         allRaceAnalyses = <Map<String, dynamic>>[];
@@ -910,6 +915,7 @@ class _CouponPageState extends State<CouponPage> {
                               setState(() {
                                 _saveActiveSelections();
                                 selectedVenueId = id;
+                                _analysisRequestId++;
                                 raceRows = <Map<String, dynamic>>[];
                                 allRaceAnalyses = <Map<String, dynamic>>[];
                                 allRaceAnalysisMessage = '';
