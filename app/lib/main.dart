@@ -756,7 +756,7 @@ class _CouponPageState extends State<CouponPage> {
               const SizedBox(height: 10),
               _budgetRow(),
               const SizedBox(height: 10),
-              _couponCard(),
+              if (raceRows.length == 6) _couponCard(),
               const SizedBox(height: 10),
               _allRaceAnalysisCard(),
             ],
