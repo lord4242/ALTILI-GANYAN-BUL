@@ -287,13 +287,17 @@ class _CouponPageState extends State<CouponPage> {
       '${value.month.toString().padLeft(2, '0')}-'
       '${value.day.toString().padLeft(2, '0')}';
 
+  int _venueRequestId = 0;
+
   Future<void> _loadVenues() async {
+    final int requestId = ++_venueRequestId;
+    final String requestedDate = _isoDate(raceDate);
     if (mounted) setState(() { loadingVenues = true; venuesMessage = 'TJK programı yükleniyor'; });
     try {
       final response = await http.get(
         Uri.parse('$apiBaseUrl/api/races').replace(
           queryParameters: <String, String>{
-            'date': _isoDate(raceDate),
+            'date': requestedDate,
           },
         ),
       ).timeout(const Duration(seconds: 35));
@@ -302,7 +306,7 @@ class _CouponPageState extends State<CouponPage> {
         throw Exception(data['message']?.toString() ?? 'TJK programı alınamadı.');
       }
       final List<dynamic> rows = data['venues'] as List<dynamic>? ?? <dynamic>[];
-      if (!mounted) return;
+      if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
       setState(() {
         venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
         // Keep every official TJK meeting selectable, including foreign and late-night races.
@@ -321,7 +325,7 @@ class _CouponPageState extends State<CouponPage> {
       unawaited(_persistSavedCoupons());
       if (selectedVenueId != null) await _loadSelectedRaces();
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
       setState(() {
         venues = <Map<String, dynamic>>[];
         selectedVenueId = null;
@@ -336,6 +340,7 @@ class _CouponPageState extends State<CouponPage> {
 
   Future<void> _loadSelectedRaces() async {
     final int requestId = ++_raceRequestId;
+    final String requestedDate = _isoDate(raceDate);
     final venueId = selectedVenueId;
     if (venueId == null) return;
     if (mounted) setState(() {
@@ -346,7 +351,7 @@ class _CouponPageState extends State<CouponPage> {
     });
     try {
       final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
-        queryParameters: <String, String>{'date': _isoDate(raceDate), 'venueId': venueId},
+        queryParameters: <String, String>{'date': requestedDate, 'venueId': venueId},
       )).timeout(const Duration(seconds: 45));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
@@ -372,7 +377,7 @@ class _CouponPageState extends State<CouponPage> {
         (selectedPool['races'] as List<dynamic>? ?? <dynamic>[])
             .map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (rows.length != 6) {
-        if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
+        if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
         setState(() {
           raceRows = <Map<String, dynamic>>[];
           sixliPools = pools;
