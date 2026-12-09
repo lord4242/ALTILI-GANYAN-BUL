@@ -328,7 +328,7 @@ class _CouponPageState extends State<CouponPage> {
         raceRows = <Map<String, dynamic>>[];
         racesMessage = 'Koşu verisi alınamadı';
         _clearActiveSelections();
-        venuesMessage = 'TJK programı alınamadı';
+        venuesMessage = 'TJK programı alınamadı: $error';
         loadingVenues = false;
       });
     }
@@ -403,7 +403,7 @@ class _CouponPageState extends State<CouponPage> {
       setState(() {
         raceRows = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
-        racesMessage = 'Bu hipodromda doğrulanmış altılı program bulunamadı';
+        racesMessage = 'Koşu verisi alınamadı: $error';
         loadingRaces = false;
       });
     }
@@ -1075,8 +1075,10 @@ class _CouponPageState extends State<CouponPage> {
     return Row(
       children: <Widget>[
         option(1),
-        const SizedBox(width: 6),
-        option(2),
+        if (available(2)) ...<Widget>[
+          const SizedBox(width: 6),
+          option(2),
+        ],
       ],
     );
   }
