@@ -362,7 +362,7 @@ function parseRaceProgram(html: string): Race[] {
   const decode = (value: string) => cleanCell(value)
     .replace(/&#(\d+);/g, (_m, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_m, n) => String.fromCodePoint(parseInt(n, 16)));
-  // TJK sometimes nests auxiliary tables inside the runner table. A
+  // TJK sometimes nests auxiliary tables inside the runner table (covered by live CI fixtures). A
   // non-greedy </table> match stops at the first nested close tag and
   // silently truncates runner rows / the sixli betting marker. Match table
   // boundaries with a depth counter and keep only complete tablesorter roots.
