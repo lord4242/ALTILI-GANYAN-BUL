@@ -48,3 +48,9 @@ jobs:
           [ "$FOUND" -eq 1 ] || { echo "Listelenen hiçbir hipodromda altı dolu koşudan oluşan altılı doğrulanamadı"; exit 1; }
           curl --fail --silent --show-error --max-time 30 "$BASE/api/ai-check" -o /tmp/gemini-check.json
           node -e 'const x=require("/tmp/gemini-check.json");if(!x.aiConnected)throw Error("Gemini bağlantısı başarısız: "+JSON.stringify(x));console.log("Gemini:",x.model,"yanıt:",x.response)'
+          VENUE_ID="$(head -n 1 /tmp/venue-ids.txt)"
+          curl --fail --silent --show-error --max-time 180 \
+            -H "Content-Type: application/json" \
+            -d "{\\"date\\":\\"$DATE\\",\\"venueId\\":\\"$VENUE_ID\\",\\"scenario\\":\\"balanced\\"}" \
+            "$BASE/api/analyze-races" -o /tmp/all-race-analysis.json
+          node -e 'const x=require("/tmp/all-race-analysis.json");if(!x.ok||!x.raceCount||!Array.isArray(x.analyses)||x.analyses.length!==x.raceCount)throw Error("Bütün koşu analizi eksik: "+JSON.stringify(x).slice(0,2500));if(!x.aiRaceCount||x.aiRaceCount!==x.raceCount)throw Error("Gemini tüm koşuları yanıtlamadı: "+x.aiRaceCount+"/"+x.raceCount+"; "+(x.aiError||""));console.log("Tüm koşu AI analizi:",x.aiRaceCount+"/"+x.raceCount,"| hipodrom:",x.venue,"| tarih:",x.date);'
