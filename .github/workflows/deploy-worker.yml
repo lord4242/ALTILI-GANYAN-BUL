@@ -72,8 +72,8 @@ jobs:
             CHANTILLY_COUPON_HTTP="$CHANTILLY_COUPON_HTTP" node -e 'const x=require("/tmp/chantilly-coupon.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!l.horses?.length))throw Error("Chantilly 1. altılı kupon testi başarısız (HTTP "+process.env.CHANTILLY_COUPON_HTTP+")");console.log("Chantilly 1. altılı kupon: OK");'
           else
             jq -n --arg date "$DATE" --arg venueId "$CHANTILLY_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:1,scenario:"balanced"}' > /tmp/chantilly-coupon-request.json
-            curl --silent --show-error --max-time 120 -H "Content-Type: application/json" --data-binary @/tmp/chantilly-coupon-request.json "$BASE/coupon" -o /tmp/chantilly-coupon.json
-            node -e 'const x=require("/tmp/chantilly-coupon.json");if(x.generated===true)throw Error("Chantilly programında 1. altılı yokken kupon üretildi");console.log("Chantilly: altılı yoksa kupon üretilmiyor");'
+            CHANTILLY_COUPON_HTTP="$(curl --silent --show-error --max-time 120 -H "Content-Type: application/json" --data-binary @/tmp/chantilly-coupon-request.json "$BASE/coupon" -o /tmp/chantilly-coupon.json -w '%{http_code}')"
+            CHANTILLY_COUPON_HTTP="$CHANTILLY_COUPON_HTTP" node -e 'const x=require("/tmp/chantilly-coupon.json");if(process.env.CHANTILLY_COUPON_HTTP!=="503"||x.ok!==false||x.error!=="NO_VALID_SIXLI_PROGRAM"||x.generated===true)throw Error("Chantilly altılısız programda beklenen güvenli ret alınmadı (HTTP "+process.env.CHANTILLY_COUPON_HTTP+"): "+JSON.stringify(x).slice(0,1200));console.log("Chantilly: altılı yoksa kupon üretimi 503/NO_VALID_SIXLI_PROGRAM ile engellendi");'
           fi
           jq -n --arg date "$DATE" --arg venueId "$VENUE_ID" --arg scenario "balanced" '{date:$date,venueId:$venueId,scenario:$scenario}' > /tmp/analyze-request.json
           ANALYSIS_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/analyze-request.json "$BASE/api/analyze-races" -o /tmp/all-race-analysis.json -w '%{http_code}')"
