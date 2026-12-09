@@ -31,17 +31,16 @@ jobs:
         run: |
           set -euo pipefail
           BASE="https://altili-ganyan-bul.iselbisecim.workers.dev"
-          DATE="$(TZ=Europe/Istanbul date +%F)"
+          DATE="$(TZ=Europe/Istanbul date -d tomorrow +%F)"
           curl --fail --silent --show-error --max-time 20 "$BASE/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.ok)process.exit(1);console.log("Worker health: OK")})'
           curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE&sixliOnly=1" -o /tmp/verified-venues.json
           node -e 'const x=require("/tmp/verified-venues.json");if(!x.ok||!x.venueCount)throw Error("Doğrulanmış altılı hipodrom listesi boş: "+JSON.stringify(x).slice(0,1500));if(x.venues.some(v=>v.hasSixliProgram!==true))throw Error("Altılısı doğrulanmamış hipodrom filtreye sızdı");console.log("Doğrulanmış altılı hipodrom:",x.venueCount);'
           node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\n"))'
-          # Verify the user's reported next-day Antalya meeting (the selected app date).
-          TEST_DATE="$(TZ=Europe/Istanbul date -d tomorrow +%F)"
-          curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$TEST_DATE" -o /tmp/all-venues.json
+          # Verify the next-day programme selected in the Android app.
+          curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE" -o /tmp/all-venues.json
           ANTALYA_ID="$(node -e 'const x=require("/tmp/all-venues.json");const v=(x.venues||[]).find(v=>/antalya/i.test(v.name||""));if(!v)throw Error("Antalya TJK programında bulunamadı: "+x.date);process.stdout.write(v.id)')"
-          curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$TEST_DATE&venueId=$ANTALYA_ID" -o /tmp/antalya-races.json
-          node -e 'const x=require("/tmp/antalya-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0));if(!x.ok||pools.length===0)throw Error("Antalya "+x.date+" altılı doğrulaması başarısız: "+JSON.stringify({raceCount:x.raceCount,pools:(x.sixliPools||[]).map(p=>({sixliNumber:p.sixliNumber,races:p.races?.length||0}))}));console.log("Antalya yerli programı:",pools.map(p=>"Altılı "+p.sixliNumber).join(", "), "| koşu:",x.raceCount,"| at:",x.runnerCount);'
+          curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$ANTALYA_ID" -o /tmp/antalya-races.json
+          node -e 'const x=require("/tmp/antalya-races.json");const pools=x.sixliPools||[];const valid=p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0);if(!x.ok||!x.raceCount||!x.runnerCount||!pools.some(p=>p.sixliNumber===1&&valid(p)))throw Error("Antalya 1. altılı doğrulaması başarısız: "+JSON.stringify({raceCount:x.raceCount,runnerCount:x.runnerCount,pools:pools.map(p=>({sixliNumber:p.sixliNumber,races:p.races?.length||0}))}));if(pools.some(p=>!valid(p)||![1,2].includes(p.sixliNumber)))throw Error("Antalya tek/çift altılı havuz yapısı geçersiz");console.log("Antalya yerli programı:",pools.map(p=>"Altılı "+p.sixliNumber+" / koşu "+p.races[0].number+"-"+p.races[5].number).join(", "), "| koşu:",x.raceCount,"| at:",x.runnerCount);'
           FOUND=0
           while IFS= read -r VENUE_ID; do
             [ -n "$VENUE_ID" ] || continue
@@ -54,7 +53,19 @@ jobs:
           [ "$FOUND" -eq 1 ] || { echo "Listelenen hiçbir hipodromda altı dolu koşudan oluşan altılı doğrulanamadı"; exit 1; }
           GEMINI_HTTP="$(curl --silent --show-error --max-time 30 "$BASE/api/ai-check" -o /tmp/gemini-check.json -w '%{http_code}')"
           GEMINI_HTTP="$GEMINI_HTTP" node -e 'const x=require("/tmp/gemini-check.json");if(!x.aiConnected)throw Error("Gemini bağlantısı başarısız (HTTP "+process.env.GEMINI_HTTP+"): "+JSON.stringify(x));console.log("Gemini:",x.model,"yanıt:",x.response)'
-          VENUE_ID="$(head -n 1 /tmp/venue-ids.txt)"
+          VENUE_ID="$ANTALYA_ID"
+          # Validate the second sixli independently when TJK publishes it.
+          if node -e 'const x=require("/tmp/antalya-races.json");process.exit((x.sixliPools||[]).some(p=>p.sixliNumber===2)?0:1)'; then
+            jq -n --arg date "$DATE" --arg venueId "$ANTALYA_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/coupon2-request.json
+            COUPON2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/coupon2-request.json "$BASE/coupon" -o /tmp/coupon2-result.json -w '%{http_code}')"
+            COUPON2_HTTP="$COUPON2_HTTP" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("Antalya 2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log("Antalya 2. altılı kupon: OK");'
+          else
+            echo "Antalya 2. altılı: TJK programında yok; sahte ikinci kupon üretilmedi."
+          fi
+          # Check a foreign TJK meeting independently; no-sixli foreign meetings must not get a fake coupon.
+          CHANTILLY_ID="$(node -e 'const x=require("/tmp/all-venues.json");const v=(x.venues||[]).find(v=>/chantilly/i.test(v.name||""));if(!v)throw Error("Chantilly yabancı programı TJK listesinde bulunamadı");process.stdout.write(v.id)')"
+          curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$CHANTILLY_ID" -o /tmp/chantilly-races.json
+          node -e 'const x=require("/tmp/chantilly-races.json");if(!x.ok||!x.raceCount||!x.runnerCount||!Array.isArray(x.races)||x.races.some(r=>!Array.isArray(r.runners)||!r.runners.length))throw Error("Chantilly yabancı program/koşu verisi geçersiz: "+JSON.stringify({raceCount:x.raceCount,runnerCount:x.runnerCount}));const p=x.sixliPools||[];if(p.some(v=>v.races.length!==6||v.races.some(r=>!r.runners?.length)))throw Error("Chantilly tek/çift altılı havuzu eksik");console.log("Chantilly yabancı program: OK | koşu:",x.raceCount,"| at:",x.runnerCount,"| altılı:",p.map(v=>v.sixliNumber).join(",")||"yok (kupon kapalı)");'
           jq -n --arg date "$DATE" --arg venueId "$VENUE_ID" --arg scenario "balanced" '{date:$date,venueId:$venueId,scenario:$scenario}' > /tmp/analyze-request.json
           ANALYSIS_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/analyze-request.json "$BASE/api/analyze-races" -o /tmp/all-race-analysis.json -w '%{http_code}')"
           ANALYSIS_HTTP="$ANALYSIS_HTTP" node -e 'const x=require("/tmp/all-race-analysis.json");if(!x.ok||!x.raceCount||!Array.isArray(x.analyses)||x.analyses.length!==x.raceCount)throw Error("Bütün koşu analizi eksik (HTTP "+process.env.ANALYSIS_HTTP+"): "+JSON.stringify(x).slice(0,2500));if(!x.aiRaceCount||x.aiRaceCount!==x.raceCount)throw Error("Gemini tüm koşuları yanıtlamadı: "+x.aiRaceCount+"/"+x.raceCount+"; "+(x.aiError||""));console.log("Tüm koşu AI analizi:",x.aiRaceCount+"/"+x.raceCount,"| hipodrom:",x.venue,"| tarih:",x.date);'
