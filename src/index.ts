@@ -119,17 +119,15 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
 }
 
 async function getTjkVenues(date: string): Promise<Venue[]> {
-  // TJK publishes the same official daily programme through several
-  // first-party page sections. Try those official pages in sequence because
-  // one section can reject or fail while another remains available.
+  // Fetch TJK's first-party daily programme mirrors concurrently. The old
+  // sequential 3 x 12s fallback exceeded the mobile app's initial request
+  // window before it could even show the venue selector.
   const dailyPages = [
     "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
     "https://www.tjk.org/TR/Yetistiricilik/Info/Page/GunlukYarisProgrami",
     "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami",
   ];
-  let html = "";
-  let lastError = "TJK yanıt vermedi.";
-  for (const page of dailyPages) {
+  const candidates = await Promise.all(dailyPages.map(async page => {
     try {
       const dailyUrl = new URL(page);
       dailyUrl.searchParams.set("Era", "today");
@@ -139,30 +137,24 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
           Accept: "text/html,application/xhtml+xml",
           "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
           "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
-          "Referer": "https://www.tjk.org/",
+          Referer: "https://www.tjk.org/",
           "Cache-Control": "no-cache",
         },
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.timeout(8500),
         cf: { cacheTtl: 60, cacheEverything: true },
       });
-      if (!response.ok) {
-        lastError = "TJK HTTP " + response.status + " (" + new URL(page).pathname + ")";
-        continue;
-      }
-      const candidate = await response.text();
-      if (candidate.length > 1000) {
-        html = candidate;
-        break;
-      }
-      lastError = "TJK boş/eksik sayfa döndürdü.";
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : "TJK isteği zaman aşımına uğradı.";
+      if (!response.ok) return "";
+      const html = await response.text();
+      return html.length > 1000 ? html : "";
+    } catch {
+      return "";
     }
-  }
-  if (html.length <= 1000) throw new Error(lastError);
+  }));
+  const html = candidates.find(candidate => candidate.length > 1000) ?? "";
+  if (!html) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
 
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/[^"']*\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const anchorPattern = /<a\\b[^>]*href=["']([^"']*\\/TR\\/[^"']*\\/Info\\/Sehir\\/GunlukYarisProgrami[^"']*)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
     try {
@@ -760,28 +752,17 @@ export default {
         const requestedId = url.searchParams.get("venueId");
         let selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
         if (!requestedId) {
-          // Put venues with verified future race times first; keep unknown
-          // schedules visible rather than incorrectly marking them completed.
-          const statuses: (Venue & { hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number; hasSixliProgram: boolean })[] = [];
-          // Limit parallel TJK requests to avoid overwhelming the public site.
-          for (let i = 0; i < venues.length; i += 4) {
-            const batch = await Promise.all(venues.slice(i, i + 4).map(venue => getVenueRaceStatus(venue)));
-            statuses.push(...batch);
-          }
-          selected = statuses.sort((a, b) => {
-            // Upcoming meetings first, unknown schedules next, completed meetings last.
-            const rank = (venue: typeof a) =>
-              venue.hasUpcomingRaces ? 0 : venue.hasPastRaces ? 2 : 1;
-            const difference = rank(a) - rank(b);
-            if (difference !== 0) return difference;
-            if (a.hasUpcomingRaces && b.hasUpcomingRaces) {
-              if (a.nextRaceTime && b.nextRaceTime) return a.nextRaceTime.localeCompare(b.nextRaceTime);
-              if (a.nextRaceTime) return -1;
-              if (b.nextRaceTime) return 1;
-            }
-            if (a.hasSixliProgram !== b.hasSixliProgram) return a.hasSixliProgram ? -1 : 1;
-            return 0;
-          });
+          // Return the official venue list immediately. Scanning every meeting
+          // and downloading each PDF here made the home screen time out.
+          // Detailed race parsing happens only after the user selects a venue.
+          selected = selected.map(venue => ({
+            ...venue,
+            hasUpcomingRaces: false,
+            hasPastRaces: false,
+            nextRaceTime: null,
+            upcomingRaceCount: 0,
+            hasSixliProgram: false,
+          }));
         }
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
         let races: Race[] = [];
