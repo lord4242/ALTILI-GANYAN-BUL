@@ -36,10 +36,11 @@ jobs:
           curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE&sixliOnly=1" -o /tmp/verified-venues.json
           node -e 'const x=require("/tmp/verified-venues.json");if(!x.ok||!x.venueCount)throw Error("Doğrulanmış altılı hipodrom listesi boş: "+JSON.stringify(x).slice(0,1500));if(x.venues.some(v=>v.hasSixliProgram!==true))throw Error("Altılısı doğrulanmamış hipodrom filtreye sızdı");console.log("Doğrulanmış altılı hipodrom:",x.venueCount);'
           node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\n"))'
-          # Verify the user's reported Antalya meeting for the Istanbul-local date.
-          curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE" -o /tmp/all-venues.json
+          # Verify the user's reported next-day Antalya meeting (the selected app date).
+          TEST_DATE="$(TZ=Europe/Istanbul date -d tomorrow +%F)"
+          curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$TEST_DATE" -o /tmp/all-venues.json
           ANTALYA_ID="$(node -e 'const x=require("/tmp/all-venues.json");const v=(x.venues||[]).find(v=>/antalya/i.test(v.name||""));if(!v)throw Error("Antalya TJK programında bulunamadı: "+x.date);process.stdout.write(v.id)')"
-          curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$ANTALYA_ID" -o /tmp/antalya-races.json
+          curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$TEST_DATE&venueId=$ANTALYA_ID" -o /tmp/antalya-races.json
           node -e 'const x=require("/tmp/antalya-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0));if(!x.ok||pools.length===0)throw Error("Antalya "+x.date+" altılı doğrulaması başarısız: "+JSON.stringify({raceCount:x.raceCount,pools:(x.sixliPools||[]).map(p=>({sixliNumber:p.sixliNumber,races:p.races?.length||0}))}));console.log("Antalya yerli programı:",pools.map(p=>"Altılı "+p.sixliNumber).join(", "), "| koşu:",x.raceCount,"| at:",x.runnerCount);'
           FOUND=0
           while IFS= read -r VENUE_ID; do
