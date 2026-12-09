@@ -123,6 +123,9 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   // sequential 3 x 12s fallback exceeded the mobile app's initial request
   // window before it could even show the venue selector.
   const dailyPages = [
+    // TJK's canonical daily programme page publishes both Turkish and
+    // overseas meeting links (e.g. Chantilly, Fairview, Gulfstream, Woodbine).
+    "https://www.tjk.org/TR/Kurumsal/Info/Page/GunlukYarisProgrami",
     "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
     "https://www.tjk.org/TR/Yetistiricilik/Info/Page/GunlukYarisProgrami",
     "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami",
@@ -131,7 +134,9 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
     try {
       const dailyUrl = new URL(page);
       dailyUrl.searchParams.set("Era", "today");
-      dailyUrl.searchParams.set("QueryParameter_Tarih", date);
+      const [year, month, day] = date.split("-");
+      const tjkDate = year && month && day ? `${day}/${month}/${year}` : date;
+      dailyUrl.searchParams.set("QueryParameter_Tarih", tjkDate);
       const response = await fetch(dailyUrl.toString(), {
         headers: {
           Accept: "text/html,application/xhtml+xml",
@@ -163,7 +168,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
       const id = target.searchParams.get("SehirId");
       if (!name || !id) continue;
       target.searchParams.set("Era", "today");
-      target.searchParams.set("QueryParameter_Tarih", date);
+      target.searchParams.set("QueryParameter_Tarih", tjkDate);
       found.set(id, { name, id, url: target.toString() });
     } catch { /* Ignore malformed TJK links. */ }
   }
