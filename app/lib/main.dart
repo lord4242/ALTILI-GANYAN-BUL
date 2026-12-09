@@ -749,27 +749,25 @@ class _CouponPageState extends State<CouponPage> {
                   itemBuilder: (itemContext, index) {
                     final venue = venues[index];
                     final String id = venue['id'].toString();
-                    // A venue list is not a sixli availability check; do not lock meetings before loading their programme.
-                    const bool available = true;
+                    // A venue list is not a sixli availability check; keep every meeting selectable.
                     final bool selected = id == selectedVenueId;
                     return ListTile(
                       dense: true,
-                      enabled: available,
+                      enabled: true,
                       leading: Icon(
                         selected ? Icons.check_circle : Icons.location_on_outlined,
-                        color: selected ? gold : (available ? Colors.white70 : Colors.white30),
+                        color: selected ? gold : Colors.white70,
                         size: 20,
                       ),
                       title: Text(
                         venue['name'].toString(),
                         style: TextStyle(
-                          color: available ? Colors.white : Colors.white38,
+                          color: Colors.white,
                           fontSize: 14,
                           fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                         ),
                       ),
-                      onTap: available
-                          ? () {
+                      onTap: () {
                               Navigator.of(sheetContext).pop();
                               if (id == selectedVenueId) return;
                               setState(() {
@@ -780,8 +778,7 @@ class _CouponPageState extends State<CouponPage> {
                                 unawaited(_persistSavedCoupons());
                               });
                               _loadSelectedRaces();
-                            }
-                          : null,
+                            },
                     );
                   },
                 ),
