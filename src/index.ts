@@ -155,22 +155,27 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
       return "";
     }
   }));
-  const html = candidates.find(candidate => candidate.length > 1000) ?? "";
-  if (!html) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
+  // Merge every official TJK mirror. Choosing only the first non-empty
+  // page can hide foreign and late-night meetings present on other mirrors.
+  const htmlPages = candidates.filter(candidate => candidate.length > 1000);
+  if (!htmlPages.length) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
 
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/[^"']*\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  for (const match of html.matchAll(anchorPattern)) {
-    const href = match[1].replace(/&amp;/g, "&");
-    try {
-      const target = new URL(href, "https://www.tjk.org");
-      const name = target.searchParams.get("SehirAdi")?.trim();
-      const id = target.searchParams.get("SehirId");
-      if (!name || !id) continue;
-      target.searchParams.set("Era", "today");
-      target.searchParams.set("QueryParameter_Tarih", tjkDate);
-      found.set(id, { name, id, url: target.toString() });
-    } catch { /* Ignore malformed TJK links. */ }
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const html of htmlPages) {
+    for (const match of html.matchAll(anchorPattern)) {
+      const href = match[1].replace(/&amp;/g, "&").replace(/&#x2f;|&#47;/gi, "/");
+      try {
+        const target = new URL(href, "https://www.tjk.org");
+        if (!/\/Info\/Sehir\//i.test(target.pathname)) continue;
+        const name = target.searchParams.get("SehirAdi")?.trim();
+        const id = target.searchParams.get("SehirId");
+        if (!name || !id) continue;
+        target.searchParams.set("Era", "today");
+        target.searchParams.set("QueryParameter_Tarih", tjkDate);
+        found.set(id, { name, id, url: target.toString() });
+      } catch { /* Ignore malformed TJK links. */ }
+    }
   }
   if (found.size === 0) {
     throw new Error("TJK günlük sayfasında bu tarih için yarış merkezi bağlantısı bulunamadı.");
