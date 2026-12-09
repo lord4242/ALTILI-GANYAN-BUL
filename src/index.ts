@@ -367,11 +367,11 @@ function parseRaceProgram(html: string): Race[] {
   // silently truncates runner rows / the sixli betting marker. Match table
   // boundaries with a depth counter and keep only complete tablesorter roots.
   const tables: { html: string; index: number }[] = [];
-  const tableTokens = /<\\/?table\\b[^>]*>/gi;
+  const tableTokens = /<\/?table\b[^>]*>/gi;
   const tableStack: { index: number; isTablesorter: boolean }[] = [];
   let tableToken: RegExpExecArray | null;
   while ((tableToken = tableTokens.exec(html)) !== null) {
-    if (/^<table\\b/i.test(tableToken[0])) {
+    if (/^<table\b/i.test(tableToken[0])) {
       tableStack.push({
         index: tableToken.index,
         isTablesorter: /class=["'][^"']*tablesorter[^"']*["']/i.test(tableToken[0]),
