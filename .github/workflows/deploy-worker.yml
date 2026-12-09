@@ -35,7 +35,7 @@ jobs:
           curl --fail --silent --show-error --max-time 20 "$BASE/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.ok)process.exit(1);console.log("Worker health: OK")})'
           curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE&sixliOnly=1" -o /tmp/verified-venues.json
           node -e 'const x=require("/tmp/verified-venues.json");if(!x.ok||!x.venueCount)throw Error("Doğrulanmış altılı hipodrom listesi boş: "+JSON.stringify(x).slice(0,1500));if(x.venues.some(v=>v.hasSixliProgram!==true))throw Error("Altılısı doğrulanmamış hipodrom filtreye sızdı");console.log("Doğrulanmış altılı hipodrom:",x.venueCount);'
-          node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\\n"))'
+          node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\n"))'
           FOUND=0
           while IFS= read -r VENUE_ID; do
             [ -n "$VENUE_ID" ] || continue
