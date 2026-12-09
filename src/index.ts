@@ -596,7 +596,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
   }
   if (!response?.ok) throw new Error(lastFailure || "Gemini yanıt vermedi.");
-  const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] }; promptFeedback?: { blockReason?: string } };
+  const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }; promptFeedback?: { blockReason?: string } };
   const content = result.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("");
   if (!content) throw new Error("Gemini boş yanıt verdi.");
   const parsed = JSON.parse(content) as { picks?: AiPick[] };
