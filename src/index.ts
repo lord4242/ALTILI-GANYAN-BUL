@@ -130,12 +130,12 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
     "https://www.tjk.org/TR/Yetistiricilik/Info/Page/GunlukYarisProgrami",
     "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami",
   ];
+  const [year, month, day] = date.split("-");
+  const tjkDate = year && month && day ? `${day}/${month}/${year}` : date;
   const candidates = await Promise.all(dailyPages.map(async page => {
     try {
       const dailyUrl = new URL(page);
       dailyUrl.searchParams.set("Era", "today");
-      const [year, month, day] = date.split("-");
-      const tjkDate = year && month && day ? `${day}/${month}/${year}` : date;
       dailyUrl.searchParams.set("QueryParameter_Tarih", tjkDate);
       const response = await fetch(dailyUrl.toString(), {
         headers: {
