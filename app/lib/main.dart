@@ -107,6 +107,9 @@ class _CouponPageState extends State<CouponPage> {
 
   List<Map<String, dynamic>> venues = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> raceRows = <Map<String, dynamic>>[];
+  // Keep the complete meeting card separate from the six verified coupon legs.
+  // Foreign meetings often have races but no sixli pool; those races must remain visible.
+  List<Map<String, dynamic>> programRaces = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> sixliPools = <Map<String, dynamic>>[];
   bool analyzingAllRaces = false;
   String allRaceAnalysisMessage = "";
@@ -380,13 +383,19 @@ class _CouponPageState extends State<CouponPage> {
       if (rows.length != 6) {
         if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
         setState(() {
+          // Preserve every parsed race for display/AI analysis even when no
+          // complete six-race coupon pool exists for this foreign meeting.
+          programRaces = (data['races'] as List<dynamic>? ?? <dynamic>[])
+              .map((e) => Map<String, dynamic>.from(e as Map)).toList();
           raceRows = <Map<String, dynamic>>[];
           sixliPools = pools;
           selectedSixliNumber = effectiveSixliNumber;
           loadingRaces = false;
           racesMessage = selectedPool == null
-              ? 'Bu hipodromda doğrulanmış altılı program yok'
-              : 'Altılı programı eksik; yanlış ayaklar gösterilmedi';
+              ? (programRaces.isEmpty
+                  ? 'Bu hipodromun koşu verileri okunamadı'
+                  : '${programRaces.length} koşu bulundu; doğrulanmış altılı havuzu yok')
+              : 'Koşular bulundu ancak altılı programı eksik; yanlış ayaklar gösterilmedi';
           _clearActiveSelections();
           unawaited(_persistSavedCoupons());
         });
@@ -394,6 +403,8 @@ class _CouponPageState extends State<CouponPage> {
       }
       if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
       setState(() {
+        programRaces = (data['races'] as List<dynamic>? ?? <dynamic>[])
+            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
         raceRows = rows;
         sixliPools = pools;
         selectedSixliNumber = effectiveSixliNumber;
@@ -457,6 +468,69 @@ class _CouponPageState extends State<CouponPage> {
         analyzingAllRaces = false;
       });
     }
+  }
+
+  Widget _programRacesCard() {
+    if (programRaces.isEmpty) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: borderCol),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'ALGILANAN KOŞULAR • ${programRaces.length}',
+            style: const TextStyle(color: gold, fontSize: 14, fontWeight: FontWeight.w900),
+          ),
+          const SizedBox(height: 8),
+          ...programRaces.map((race) {
+            final runners = race['runners'] as List<dynamic>? ?? <dynamic>[];
+            final time = race['time']?.toString();
+            final title = race['title']?.toString() ?? 'Koşu ${race['number']}';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(color: panelDark, borderRadius: BorderRadius.circular(9)),
+              child: Row(
+                children: <Widget>[
+                  SizedBox(
+                    width: 72,
+                    child: Text(
+                      time != null && time.isNotEmpty ? time : '${race['number']}. Koşu',
+                      style: const TextStyle(color: goldBright, fontWeight: FontWeight.w800, fontSize: 12),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 12),
+                    ),
+                  ),
+                  Text(
+                    '${runners.length} at',
+                    style: const TextStyle(color: Colors.white70, fontSize: 11),
+                  ),
+                ],
+              ),
+            );
+          }),
+          if (sixliPools.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                'Koşular algılandı; bu merkezde doğrulanmış altılı havuzu bulunmadığı için kupon üretimi kapalı.',
+                style: TextStyle(color: Colors.white70, fontSize: 11, height: 1.35),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _allRaceAnalysisCard() {
@@ -757,7 +831,10 @@ class _CouponPageState extends State<CouponPage> {
               _budgetRow(),
               const SizedBox(height: 10),
               if (raceRows.length == 6) _couponCard(),
-              const SizedBox(height: 10),
+              if (programRaces.isNotEmpty) ...<Widget>[
+                _programRacesCard(),
+                const SizedBox(height: 10),
+              ],
               _allRaceAnalysisCard(),
             ],
           ),
