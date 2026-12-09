@@ -848,8 +848,27 @@ export default {
         const research = domestic ? await fetchResearchSources(isoDate, venue.name, races) : { results: [] as ResearchResult[], context: "" };
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
-        try { aiPicks = await getAiPicks(env, isoDate, venue.name, races, research.context, scenario, "all"); }
-        catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
+        try {
+          aiPicks = await getAiPicks(env, isoDate, venue.name, races, research.context, scenario, "all");
+        } catch (error) {
+          aiError = error instanceof Error ? error.message : "AI bağlantı hatası";
+          // If the provider rejects a large whole-card prompt, retry in smaller
+          // race batches so one busy/oversized request does not block every race.
+          const recovered: AiPick[] = [];
+          const batchSize = 4;
+          for (let offset = 0; offset < races.length; offset += batchSize) {
+            const batch = races.slice(offset, offset + batchSize);
+            try {
+              const batchPicks = await getAiPicks(env, isoDate, venue.name, batch, research.context, scenario, "all");
+              if (batchPicks) recovered.push(...batchPicks);
+            } catch (batchError) {
+              aiError = (aiError ? aiError + " | " : "") +
+                "Koşu grubu " + (offset + 1) + "-" + (offset + batch.length) + ": " +
+                (batchError instanceof Error ? batchError.message : "AI bağlantı hatası");
+            }
+          }
+          aiPicks = recovered.length ? recovered : null;
+        }
         const byRace = new Map((aiPicks ?? []).map(pick => [pick.raceNumber, pick]));
         const analyses = races.map(race => {
           const pick = byRace.get(race.number);
