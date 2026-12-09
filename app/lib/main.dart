@@ -398,7 +398,7 @@ class _CouponPageState extends State<CouponPage> {
         loadingRaces = false;
       });
       unawaited(_persistSavedCoupons());
-    } catch (_) {
+    } catch (error) {
       if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
