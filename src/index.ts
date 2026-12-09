@@ -508,27 +508,36 @@ async function fetchResearchSources(date: string, venue: string, races: Race[]):
           } catch { return false; }
         });
       const pages = [...new Set([base.toString(), ...candidates])].slice(0, 4);
-      const pageTexts = await Promise.all(pages.slice(1).map(fetchPage));
-      const combinedHtml = [homeHtml, ...pageTexts].join("\n");
-      const text = htmlToResearchText(combinedHtml);
-      if (text.length < 120) return { id: source.id, name: source.name, status: "unavailable" as const, error: "Okunabilir içerik bulunamadı" };
-      const normalized = text.toLocaleLowerCase("tr-TR");
-      const hasDate = text.includes(dateText) || text.includes(date) ||
-        normalized.includes(day + " " + ["ocak","şubat","mart","nisan","mayıs","haziran","temmuz","ağustos","eylül","ekim","kasım","aralık"][Number(month)-1] + " " + year);
-      const hasVenue = normalized.includes(normalizedVenue);
-      const matchedHorses = horseNames.filter(name => normalized.includes(name.toLocaleLowerCase("tr-TR")));
-      const verifiedMatch = hasDate && hasVenue && matchedHorses.length >= 2;
+      const pageHtml = await Promise.all(pages.slice(1).map(fetchPage));
+      // Evidence must coexist on ONE page. Combining a home page date,
+      // another venue page and unrelated horse names can create a false match.
+      const pageTexts = [homeHtml, ...pageHtml].map(htmlToResearchText)
+        .filter(text => text.length >= 120);
+      if (!pageTexts.length) return { id: source.id, name: source.name, status: "unavailable" as const, error: "Okunabilir içerik bulunamadı" };
+      const monthName = ["ocak","şubat","mart","nisan","mayıs","haziran","temmuz","ağustos","eylül","ekim","kasım","aralık"][Number(month)-1];
+      const evidence = pageTexts.map(text => {
+        const normalized = text.toLocaleLowerCase("tr-TR");
+        const hasDate = text.includes(dateText) || text.includes(date) ||
+          normalized.includes(day + " " + monthName + " " + year);
+        const hasVenue = normalized.includes(normalizedVenue);
+        const matchedHorses = horseNames.filter(name => normalized.includes(name.toLocaleLowerCase("tr-TR")));
+        return { text, normalized, hasDate, hasVenue, matchedHorses };
+      }).filter(item => item.hasDate && item.hasVenue && item.matchedHorses.length >= 2)
+        .sort((a, b) => b.matchedHorses.length - a.matchedHorses.length);
+      const best = evidence[0];
+      const verifiedMatch = Boolean(best);
       let excerpt = "";
-      if (verifiedMatch) {
-        const positions = matchedHorses.slice(0, 3).map(name => normalized.indexOf(name.toLocaleLowerCase("tr-TR")));
+      if (best) {
+        const positions = best.matchedHorses.slice(0, 3)
+          .map(name => best.normalized.indexOf(name.toLocaleLowerCase("tr-TR")));
         const start = Math.max(0, Math.min(...positions) - 1200);
-        excerpt = text.slice(start, start + 8000);
+        excerpt = best.text.slice(start, start + 8000);
       }
       return {
         id: source.id, name: source.name,
         status: verifiedMatch ? "read" as const : "stale_or_unmatched" as const,
         excerpt: excerpt || undefined,
-        error: verifiedMatch ? undefined : "Aynı tarih, hipodrom ve en az iki TJK at adı doğrulanamadı.",
+        error: verifiedMatch ? undefined : "Tek bir sayfada aynı tarih, hipodrom ve en az iki TJK at adı birlikte doğrulanamadı.",
       };
     } catch (error) {
       return { id: source.id, name: source.name, status: "unavailable" as const,
