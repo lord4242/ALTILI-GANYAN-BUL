@@ -300,14 +300,11 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted) return;
       setState(() {
         venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
-        final eligibleVenues = venues.where((e) => e['hasSixliProgram'] != false).toList();
-        final currentVenueIsEligible = venues.any((e) =>
-            e['id'].toString() == selectedVenueId && e['hasSixliProgram'] != false);
-        selectedVenueId = venues.isEmpty ? null : (currentVenueIsEligible
+        // Keep every official TJK meeting selectable, including foreign and late-night races.
+        // Sixli availability is determined only after the selected meeting is loaded.
+        selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'].toString() == selectedVenueId)
             ? selectedVenueId
-            : (eligibleVenues.isNotEmpty
-                ? eligibleVenues.first['id'].toString()
-                : venues.first['id'].toString()));
+            : venues.first['id'].toString());
         venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programı bulunamadı' : '${venues.length} TJK yarış merkezi';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
@@ -752,7 +749,8 @@ class _CouponPageState extends State<CouponPage> {
                   itemBuilder: (itemContext, index) {
                     final venue = venues[index];
                     final String id = venue['id'].toString();
-                    final bool available = venue['hasSixliProgram'] != false;
+                    // A venue list is not a sixli availability check; do not lock meetings before loading their programme.
+                    const bool available = true;
                     final bool selected = id == selectedVenueId;
                     return ListTile(
                       dense: true,
@@ -763,7 +761,7 @@ class _CouponPageState extends State<CouponPage> {
                         size: 20,
                       ),
                       title: Text(
-                        available ? venue['name'].toString() : venue['name'].toString() + ' • Altılı yok',
+                        venue['name'].toString(),
                         style: TextStyle(
                           color: available ? Colors.white : Colors.white38,
                           fontSize: 14,
