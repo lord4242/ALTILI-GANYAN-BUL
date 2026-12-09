@@ -572,7 +572,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
       contents: [{ role: "user", parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
     }),
-    signal: AbortSignal.timeout(14000)
+    signal: AbortSignal.timeout(50000)
   });
   if (!response.ok) throw new Error("Gemini API HTTP " + response.status);
   const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
