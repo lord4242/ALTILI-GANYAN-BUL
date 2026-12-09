@@ -718,7 +718,7 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
         const number = Number(row[1]);
         if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
         const words = row[2].trim().split(/\s+/);
-        let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}(?:y|yo|yr|yrs|a|age)\b?/i.test(word)));
+        let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}(?:y|yo|yr|yrs|a|age)(?:\b|$)/i.test(word)));
         if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
         if (boundary < 1) continue;
         // TJK PDF satırlarında at adı, sahip/antrenör/jokey isimleri ve ekipman
