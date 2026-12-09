@@ -321,6 +321,7 @@ class _CouponPageState extends State<CouponPage> {
         venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programında yarış merkezi bulunamadı' : '${venues.length} TJK yarış merkezi bulundu';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
+        programRaces = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
         _clearActiveSelections();
       });
@@ -351,6 +352,7 @@ class _CouponPageState extends State<CouponPage> {
       loadingRaces = true;
       racesMessage = 'Koşular yükleniyor';
       raceRows = <Map<String, dynamic>>[];
+      programRaces = <Map<String, dynamic>>[];
       sixliPools = <Map<String, dynamic>>[];
     });
     try {
@@ -419,6 +421,7 @@ class _CouponPageState extends State<CouponPage> {
       if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
+        programRaces = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
         racesMessage = 'Koşu verisi alınamadı: $error';
         loadingRaces = false;
@@ -678,6 +681,7 @@ class _CouponPageState extends State<CouponPage> {
         _analysisRequestId++;
         selectedSixliNumber = 1;
         raceRows = <Map<String, dynamic>>[];
+        programRaces = <Map<String, dynamic>>[];
         allRaceAnalyses = <Map<String, dynamic>>[];
         allRaceAnalysisMessage = '';
         analyzingAllRaces = false;
@@ -994,6 +998,7 @@ class _CouponPageState extends State<CouponPage> {
                                 selectedVenueId = id;
                                 _analysisRequestId++;
                                 raceRows = <Map<String, dynamic>>[];
+                                programRaces = <Map<String, dynamic>>[];
                                 allRaceAnalyses = <Map<String, dynamic>>[];
                                 allRaceAnalysisMessage = '';
                                 analyzingAllRaces = false;
