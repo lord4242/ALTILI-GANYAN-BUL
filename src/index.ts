@@ -161,15 +161,17 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   if (!htmlPages.length) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
 
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']*GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  // Match all TJK city links. Overseas meeting hrefs are not guaranteed
+  // to contain the daily-program filename or a Turkish anchor label.
+  const anchorPattern = /<a\\b[^>]*href\\s*=\\s*["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
   for (const html of htmlPages) {
     for (const match of html.matchAll(anchorPattern)) {
-      const href = match[1].replace(/&amp;/g, "&").replace(/&#x2f;|&#47;/gi, "/");
+      const href = match[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
       try {
         const target = new URL(href, "https://www.tjk.org");
-        if (!/\/Info\/Sehir\//i.test(target.pathname)) continue;
-        const name = target.searchParams.get("SehirAdi")?.trim();
-        const id = target.searchParams.get("SehirId");
+        if (!/\\/Info\\/Sehir\\//i.test(target.pathname)) continue;
+        const id = target.searchParams.get("SehirId")?.trim();
+        const name = target.searchParams.get("SehirAdi")?.trim() || cleanCell(match[2]).trim();
         if (!name || !id) continue;
         target.searchParams.set("Era", "today");
         target.searchParams.set("QueryParameter_Tarih", tjkDate);
