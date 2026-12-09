@@ -154,7 +154,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   if (!html) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
 
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\\b[^>]*href=["']([^"']*\\/TR\\/[^"']*\\/Info\\/Sehir\\/GunlukYarisProgrami[^"']*)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+  const anchorPattern = /<a\b[^>]*href=["']([^"']*\/TR\/[^"']*\/Info\/Sehir\/GunlukYarisProgrami[^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of html.matchAll(anchorPattern)) {
     const href = match[1].replace(/&amp;/g, "&");
     try {
