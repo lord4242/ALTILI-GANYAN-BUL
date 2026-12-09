@@ -161,7 +161,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   if (!htmlPages.length) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
 
   const found = new Map<string, Venue>();
-  // Match all TJK city links. Overseas meeting hrefs are not guaranteed
+  // Match all TJK city links, including overseas venues and alternate mirrors. Overseas meeting hrefs are not guaranteed
   // to contain the daily-program filename or a Turkish anchor label.
   const anchorPattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const html of htmlPages) {
