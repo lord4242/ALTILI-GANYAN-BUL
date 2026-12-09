@@ -55,7 +55,7 @@ class AltiliApp extends StatelessWidget {
   }
 }
 
-bool isDomesticMeetingName(String name) => !RegExp(r'\\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)
+bool isDomesticMeetingName(String name) => !RegExp(r'\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)
   final String label;
   final bool isFavorite;
   final String oddsText;
