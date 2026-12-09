@@ -17,7 +17,7 @@ const corsHeaders = {
 const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami";
 
 type Venue = { name: string; id: string; url: string; programPdfUrl?: string };
-function isDomesticVenue(name: string): boolean { return !/\\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i.test(name.trim()); }
+function isDomesticVenue(name: string): boolean { return !/\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i.test(name.trim()); }
 type RiskScenario = "safe" | "balanced" | "surprise";
 function normalizeScenario(value: unknown): RiskScenario { return value === "safe" || value === "surprise" ? value : "balanced"; }
 function scenarioScore(runner: Runner, scenario: RiskScenario): number { const base=scoreRunner(runner); const odds=runner.odds!==null&&runner.odds>0?Math.min(12,Math.log1p(runner.odds)*2.2):0; if(scenario==="safe")return base+(runner.agf??0)*0.08; if(scenario==="surprise")return base+odds-(runner.agf??0)*0.22; return base+odds*0.35-(runner.agf??0)*0.04; }
@@ -90,28 +90,31 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
 }
 
 async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
-  hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number;
-  hasSixliProgram: boolean;
+  hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null;
+  upcomingRaceCount: number; hasSixliProgram: boolean;
 }> {
   try {
     const enriched = await enrichVenueProgram(venue);
     const races = await fetchVenueRaces(enriched);
     const clock = getIstanbulClockMinutes();
-    const upcoming = races
+    const timedRaces = races
       .map(race => ({ race, minutes: raceTimeMinutes(race.time) }))
-      .filter(item => item.minutes !== null && item.minutes >= clock)
+      .filter(item => item.minutes !== null);
+    const upcoming = timedRaces
+      .filter(item => item.minutes! >= clock)
       .sort((a, b) => a.minutes! - b.minutes!);
+    const past = timedRaces.filter(item => item.minutes! < clock);
     return {
       ...enriched,
       hasUpcomingRaces: upcoming.length > 0,
+      hasPastRaces: timedRaces.length > 0 && upcoming.length === 0 && past.length > 0,
       nextRaceTime: upcoming[0]?.race.time ?? null,
       upcomingRaceCount: upcoming.length,
       hasSixliProgram: completeSixliCount(races) > 0,
     };
   } catch {
-    // Unknown status stays visible after meetings with verified upcoming races,
-    // but is not presented as a verified sixli venue.
-    return { ...venue, hasUpcomingRaces: false, nextRaceTime: null, upcomingRaceCount: 0, hasSixliProgram: false };
+    // Missing times are unknown, never assume a meeting has finished.
+    return { ...venue, hasUpcomingRaces: false, hasPastRaces: false, nextRaceTime: null, upcomingRaceCount: 0, hasSixliProgram: false };
   }
 }
 
@@ -195,7 +198,7 @@ function getSixliNumber(value: string): number | null {
     .replace(/&#39;|&apos;|&#x27;|&rsquo;/gi, "'")
     .replace(/&#x2019;/gi, "'")
     .replace(/\s+/g, " ");
-  const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*6\s*['’`´]?\s*l[ıi]\s*ganyan\b/i);
+  const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])\s*ganyan\b/i);
   return match ? Number(match[1]) : null;
 }
 
@@ -759,18 +762,24 @@ export default {
         if (!requestedId) {
           // Put venues with verified future race times first; keep unknown
           // schedules visible rather than incorrectly marking them completed.
-          const statuses: (Venue & { hasUpcomingRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number; hasSixliProgram: boolean })[] = [];
+          const statuses: (Venue & { hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null; upcomingRaceCount: number; hasSixliProgram: boolean })[] = [];
           // Limit parallel TJK requests to avoid overwhelming the public site.
           for (let i = 0; i < venues.length; i += 4) {
             const batch = await Promise.all(venues.slice(i, i + 4).map(venue => getVenueRaceStatus(venue)));
             statuses.push(...batch);
           }
           selected = statuses.sort((a, b) => {
+            // Upcoming meetings first, unknown schedules next, completed meetings last.
+            const rank = (venue: typeof a) =>
+              venue.hasUpcomingRaces ? 0 : venue.hasPastRaces ? 2 : 1;
+            const difference = rank(a) - rank(b);
+            if (difference !== 0) return difference;
+            if (a.hasUpcomingRaces && b.hasUpcomingRaces) {
+              if (a.nextRaceTime && b.nextRaceTime) return a.nextRaceTime.localeCompare(b.nextRaceTime);
+              if (a.nextRaceTime) return -1;
+              if (b.nextRaceTime) return 1;
+            }
             if (a.hasSixliProgram !== b.hasSixliProgram) return a.hasSixliProgram ? -1 : 1;
-            if (a.hasUpcomingRaces !== b.hasUpcomingRaces) return a.hasUpcomingRaces ? -1 : 1;
-            if (a.nextRaceTime && b.nextRaceTime) return a.nextRaceTime.localeCompare(b.nextRaceTime);
-            if (a.nextRaceTime) return -1;
-            if (b.nextRaceTime) return 1;
             return 0;
           });
         }
