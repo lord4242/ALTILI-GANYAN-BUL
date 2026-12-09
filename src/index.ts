@@ -760,7 +760,14 @@ export default {
       try {
         const venues = await getTjkVenues(tjkDate);
         const requestedId = url.searchParams.get("venueId");
-        let selected = requestedId ? venues.filter(v => v.id === requestedId) : venues;
+        const sixliOnly = url.searchParams.get("sixliOnly") === "1";
+        // The mobile venue picker must show only meetings with a fully
+        // validated six-leg programme, not every TJK-listed meeting.
+        const eligibleVenues = !requestedId && sixliOnly
+          ? (await Promise.all(venues.map(venue => getVenueRaceStatus(venue))))
+              .filter(venue => venue.hasSixliProgram)
+          : venues;
+        let selected = requestedId ? venues.filter(v => v.id === requestedId) : eligibleVenues;
         if (!requestedId) {
           // Return the official venue list immediately. Scanning every meeting
           // and downloading each PDF here made the home screen time out.
