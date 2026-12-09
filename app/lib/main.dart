@@ -294,7 +294,6 @@ class _CouponPageState extends State<CouponPage> {
         Uri.parse('$apiBaseUrl/api/races').replace(
           queryParameters: <String, String>{
             'date': _isoDate(raceDate),
-            'sixliOnly': '1',
           },
         ),
       ).timeout(const Duration(seconds: 35));
@@ -311,7 +310,7 @@ class _CouponPageState extends State<CouponPage> {
         selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'].toString() == selectedVenueId)
             ? selectedVenueId
             : venues.first['id'].toString());
-        venuesMessage = venues.isEmpty ? 'Bu tarihte doğrulanmış altılı programı bulunan hipodrom yok' : '${venues.length} altılı programı doğrulanmış hipodrom';
+        venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programında yarış merkezi bulunamadı' : '${venues.length} TJK yarış merkezi bulundu';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
@@ -595,6 +594,9 @@ class _CouponPageState extends State<CouponPage> {
         raceDate = picked;
         selectedSixliNumber = 1;
         raceRows = <Map<String, dynamic>>[];
+        allRaceAnalyses = <Map<String, dynamic>>[];
+        allRaceAnalysisMessage = '';
+        analyzingAllRaces = false;
         _clearActiveSelections();
         unawaited(_persistSavedCoupons());
       });
@@ -904,6 +906,9 @@ class _CouponPageState extends State<CouponPage> {
                                 _saveActiveSelections();
                                 selectedVenueId = id;
                                 raceRows = <Map<String, dynamic>>[];
+                                allRaceAnalyses = <Map<String, dynamic>>[];
+                                allRaceAnalysisMessage = '';
+                                analyzingAllRaces = false;
                                 _clearActiveSelections();
                                 unawaited(_persistSavedCoupons());
                               });
