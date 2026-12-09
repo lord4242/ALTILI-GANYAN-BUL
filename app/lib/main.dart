@@ -352,22 +352,35 @@ class _CouponPageState extends State<CouponPage> {
       }
       final rawPools = data['sixliPools'] as List<dynamic>? ?? <dynamic>[];
       final pools = rawPools.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      final selectedPool = pools.cast<Map<String, dynamic>?>().firstWhere(
-        (p) => p?['sixliNumber'] == selectedSixliNumber,
-        orElse: () => null,
-      );
+
+      // Keep the selected sixli when it exists for this venue. If this venue
+      // only publishes one sixli, automatically fall back instead of leaving
+      // the screen stuck on an unavailable second sixli with an empty coupon.
+      Map<String, dynamic>? selectedPool;
+      for (final pool in pools) {
+        if ((pool['sixliNumber'] as num?)?.toInt() == selectedSixliNumber) {
+          selectedPool = pool;
+          break;
+        }
+      }
+      selectedPool ??= pools.isNotEmpty ? pools.first : null;
+      final effectiveSixliNumber =
+          (selectedPool?['sixliNumber'] as num?)?.toInt() ?? 1;
       final rows = selectedPool == null ? <Map<String, dynamic>>[] :
-        (selectedPool['races'] as List<dynamic>).map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        (selectedPool['races'] as List<dynamic>? ?? <dynamic>[])
+            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
       if (rows.length != 6) {
         if (!mounted || requestId != _raceRequestId || venueId != selectedVenueId) return;
         setState(() {
           raceRows = <Map<String, dynamic>>[];
           sixliPools = pools;
+          selectedSixliNumber = effectiveSixliNumber;
           loadingRaces = false;
           racesMessage = selectedPool == null
-              ? 'Bu hipodromda ' + selectedSixliNumber.toString() + '. altılı programı yok'
+              ? 'Bu hipodromda doğrulanmış altılı program yok'
               : 'Altılı programı eksik; yanlış ayaklar gösterilmedi';
           _clearActiveSelections();
+          unawaited(_persistSavedCoupons());
         });
         return;
       }
@@ -375,8 +388,8 @@ class _CouponPageState extends State<CouponPage> {
       setState(() {
         raceRows = rows;
         sixliPools = pools;
-        if (selectedPool != null) selectedSixliNumber = (selectedPool['sixliNumber'] as num).toInt();
-        _restoreSelections(selectedSixliNumber);
+        selectedSixliNumber = effectiveSixliNumber;
+        _restoreSelections(effectiveSixliNumber);
         racesMessage = rows.isEmpty
             ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
             : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
@@ -477,13 +490,13 @@ class _CouponPageState extends State<CouponPage> {
     if (!selectedPoolIsVerified) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          backgroundColor: const Color(0xFF202B3B),
+          backgroundColor: const Color(0xFF3A1118),
           behavior: SnackBarBehavior.floating,
           elevation: 8,
           margin: const EdgeInsets.fromLTRB(14, 0, 14, 18),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFFFFC94A), width: 1.2),
+            side: const BorderSide(color: Color(0xFFFF4D5A), width: 1.2),
           ),
           duration: const Duration(seconds: 4),
           content: const Row(
@@ -491,7 +504,7 @@ class _CouponPageState extends State<CouponPage> {
             children: <Widget>[
               Padding(
                 padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.info_rounded, color: Color(0xFFFFC94A), size: 23),
+                child: Icon(Icons.warning_rounded, color: Color(0xFFFF6670), size: 23),
               ),
               SizedBox(width: 11),
               Expanded(
