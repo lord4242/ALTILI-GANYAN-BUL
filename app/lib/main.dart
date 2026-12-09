@@ -289,7 +289,10 @@ class _CouponPageState extends State<CouponPage> {
     try {
       final response = await http.get(
         Uri.parse('$apiBaseUrl/api/races').replace(
-          queryParameters: <String, String>{'date': _isoDate(raceDate)},
+          queryParameters: <String, String>{
+            'date': _isoDate(raceDate),
+            'sixliOnly': '1',
+          },
         ),
       ).timeout(const Duration(seconds: 35));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -305,7 +308,7 @@ class _CouponPageState extends State<CouponPage> {
         selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'].toString() == selectedVenueId)
             ? selectedVenueId
             : venues.first['id'].toString());
-        venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programı bulunamadı' : '${venues.length} TJK yarış merkezi';
+        venuesMessage = venues.isEmpty ? 'Bu tarihte doğrulanmış altılı programı bulunan hipodrom yok' : '${venues.length} altılı programı doğrulanmış hipodrom';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
