@@ -595,6 +595,16 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     }
     await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
   }
+  if (!response?.ok && /HTTP 503|HTTP 429|HTTP 502|HTTP 504/.test(lastFailure) && model !== "gemini-2.5-flash") {
+    const fallbackModel = "gemini-2.5-flash";
+    const fallbackEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(fallbackModel) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
+    const fallbackResponse = await fetch(fallbackEndpoint, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: payload,
+      signal: AbortSignal.timeout(50000)
+    });
+    if (fallbackResponse.ok) response = fallbackResponse;
+    else lastFailure += " | " + fallbackModel + " HTTP " + fallbackResponse.status + ": " + (await fallbackResponse.text()).slice(0, 800);
+  }
   if (!response?.ok) throw new Error(lastFailure || "Gemini yanıt vermedi.");
   const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }; promptFeedback?: { blockReason?: string } };
   const content = result.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("");
@@ -726,21 +736,27 @@ export default {
       if (!env.GEMINI_API_KEY) {
         return json({ ok: false, aiConnected: false, error: "GEMINI_API_KEY_MISSING", message: "Cloudflare Worker Secret olarak GEMINI_API_KEY tanımlanmamış." }, 503);
       }
-      const model = getGeminiModel(env);
+      let model = getGeminiModel(env);
       const startedAt = Date.now();
       try {
-        const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: "Bağlantı testi. Yalnızca OK yaz." }] }],
-            generationConfig: { temperature: 0, maxOutputTokens: 8 }
-          }),
+        const checkPayload = JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: "Bağlantı testi. Yalnızca OK yaz." }] }],
+          generationConfig: { temperature: 0, maxOutputTokens: 8 }
+        });
+        let response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: checkPayload,
           signal: AbortSignal.timeout(15000)
         });
+        if (!response.ok && [429, 500, 502, 503, 504].includes(response.status) && model !== "gemini-2.5-flash") {
+          await response.text();
+          model = "gemini-2.5-flash";
+          response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY), {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: checkPayload,
+            signal: AbortSignal.timeout(15000)
+          });
+        }
         if (!response.ok) {
-          const detail = (await response.text()).slice(0, 500);
+          const detail = (await response.text()).slice(0, 800);
           return json({ ok: false, aiConnected: false, model, httpStatus: response.status, error: "GEMINI_API_ERROR", detail, latencyMs: Date.now() - startedAt }, 502);
         }
         const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
