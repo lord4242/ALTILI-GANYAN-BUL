@@ -565,17 +565,38 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     JSON.stringify({ date, venue, riskScenario: scenario, officialTjkRaces: raceData, externalResearch: researchContext })
   ].join("\n\n");
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.2, responseMimeType: "application/json" }
-    }),
-    signal: AbortSignal.timeout(50000)
+  const payload = JSON.stringify({
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.2, responseMimeType: "application/json", maxOutputTokens: 8192 }
   });
-  if (!response.ok) throw new Error("Gemini API HTTP " + response.status);
-  const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  let response: Response | null = null;
+  let lastFailure = "";
+  // Google may temporarily return 429/5xx for larger multi-race prompts.
+  // Retry transient failures with bounded backoff and preserve the provider detail.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        signal: AbortSignal.timeout(50000)
+      });
+      if (response.ok) break;
+      const detail = (await response.text()).slice(0, 1200);
+      lastFailure = "Gemini API HTTP " + response.status + (detail ? ": " + detail : "");
+      if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
+        throw new Error(lastFailure);
+      }
+    } catch (error) {
+      lastFailure = error instanceof Error ? error.message : "Gemini bağlantı hatası";
+      if (attempt === 2 || (!/timeout|network|fetch failed|HTTP (429|500|502|503|504)/i.test(lastFailure))) {
+        throw new Error(lastFailure);
+      }
+    }
+    await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
+  }
+  if (!response?.ok) throw new Error(lastFailure || "Gemini yanıt vermedi.");
+  const result = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] }; promptFeedback?: { blockReason?: string } };
   const content = result.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("");
   if (!content) throw new Error("Gemini boş yanıt verdi.");
   const parsed = JSON.parse(content) as { picks?: AiPick[] };
