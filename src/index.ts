@@ -761,7 +761,6 @@ export default {
             hasPastRaces: false,
             nextRaceTime: null,
             upcomingRaceCount: 0,
-            hasSixliProgram: false,
           }));
         }
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
