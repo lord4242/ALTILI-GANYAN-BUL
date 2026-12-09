@@ -465,6 +465,7 @@ const RESEARCH_SOURCES: ResearchSource[] = [
   { id: "altili_ganyan", name: "Altılı Ganyan", url: "https://www.altiliganyan.com/", role: "editör yorumu ve hazır kupon" },
   { id: "bilyoner", name: "Bilyoner", url: "https://www.bilyoner.com/tjk/at-yarisi-tahminleri", role: "uzman kuponları ve sürpriz seçimleri" },
   { id: "tjk_bulten", name: "TJK Bülten", url: "https://tjkbulten.com/", role: "bağımsız bülten ve model görüşü" },
+  { id: "ganyantime", name: "GanyanTime", url: "https://www.ganyantime2.com/", role: "çoklu bülten karşılaştırması, puan ve hazır kuponlar" },
 ];
 function htmlToResearchText(html: string): string {
   return html.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
@@ -555,7 +556,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     "TJK resmi programı atların ve koşu numaralarının tek doğruluk kaynağıdır; sadece listelenen at numaralarını seç.",
     "Türkiye'deki yarış merkezleri sabit bir il listesiyle sınırlandırılmaz; o gün TJK'nin yayımladığı bütün merkez ve koşuları ayrı ayrı değerlendir.",
     "Yabancı yarışlarda TEK veri kaynağın TJK resmi günlük programıdır. Harici tahmin sitesi veya başka veri kaynağı KULLANMA. TJK'da bulunmayan veriyi uydurma; eksik alanı bilinmiyor olarak bırak.",
-    "Yerli yarışlarda TJK + Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner ve TJK Bülten olmak üzere toplam yedi kaynağı karşılaştır. TJK at/koşu kimliğinin tek doğruluk kaynağıdır; erişilemeyen siteleri okunmuş gibi gösterme.",
+    "Yerli yarışlarda TJK resmi programı ile Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner, TJK Bülten ve GanyanTime kaynaklarını karşılaştır. TJK at/koşu kimliğinin tek doğruluk kaynağıdır; erişilemeyen siteleri okunmuş gibi gösterme.",
     "Yerli kaynaklarda ortak favorileri, ayrışan seçimleri, banker önerilerini ve sürprizleri ayır. Aynı içeriğin kopyalanması bağımsız teyit değildir.",
     "Kupon risk stratejisi: safe güçlü favori/veri güveni; balanced favori-sürpriz dengesi; surprise gerekçeli yüksek oranlı alternatiflere daha fazla ağırlık. Sırf farklı olsun diye zayıf at seçme.",
     "Favori dışında sürpriz adaylarını da araştır: form, sınıf, pist/mesafe uyumu, kilo, kulvar ve doğrulanmış jokey/at performansını tart. Sürpriz seçimi gerekçeli olsun; sırf farklı olsun diye zayıf at ekleme.",
