@@ -27,14 +27,24 @@ jobs:
           CLOUDFLARE_API_TOKEN="$TOKEN" npx wrangler deploy --config wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Smoke-test live Worker, TJK programme and Gemini
+      - name: Smoke-test live Worker, verified sixli venue filter and Gemini
         run: |
+          set -euo pipefail
           BASE="https://altili-ganyan-bul.iselbisecim.workers.dev"
           DATE="$(date -u +%F)"
           curl --fail --silent --show-error --max-time 20 "$BASE/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.ok)process.exit(1);console.log("Worker health: OK")})'
-          curl --fail --silent --show-error --max-time 60 "$BASE/api/races?date=$DATE" -o /tmp/tjk-venues.json
-          VENUE_ID="$(node -e 'const x=require("/tmp/tjk-venues.json");if(!x.ok||!x.venueCount)throw Error("TJK merkez listesi boş: "+JSON.stringify(x));console.log(x.venues[0].id);console.log("TJK merkez sayısı: "+x.venueCount,);' | head -n1)"
-          curl --fail --silent --show-error --max-time 90 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/tjk-races.json
-          node -e 'const x=require("/tmp/tjk-races.json");if(!x.ok||!x.raceCount||!x.runnerCount)throw Error("TJK koşu/at verisi gelmedi: "+JSON.stringify(x).slice(0,1000));console.log("TJK koşu:",x.raceCount,"at:",x.runnerCount,"altılı:",(x.sixliPools||[]).map(p=>p.sixliNumber).join(","));if(!(x.sixliPools||[]).length)throw Error("TJK altılı başlangıçları ayrıştırılamadı")'
+          curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE&sixliOnly=1" -o /tmp/verified-venues.json
+          node -e 'const x=require("/tmp/verified-venues.json");if(!x.ok||!x.venueCount)throw Error("Doğrulanmış altılı hipodrom listesi boş: "+JSON.stringify(x).slice(0,1500));if(x.venues.some(v=>v.hasSixliProgram!==true))throw Error("Altılısı doğrulanmamış hipodrom filtreye sızdı");console.log("Doğrulanmış altılı hipodrom:",x.venueCount);'
+          node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\\n"))'
+          FOUND=0
+          while IFS= read -r VENUE_ID; do
+            [ -n "$VENUE_ID" ] || continue
+            curl --fail --silent --show-error --max-time 90 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/venue-races.json
+            if node -e 'const x=require("/tmp/venue-races.json");const valid=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0));if(!x.ok||valid.length===0)process.exit(1);console.log("Geçerli altılı:",valid.map(p=>p.sixliNumber).join(","),"koşu:",x.raceCount,"at:",x.runnerCount)' ; then
+              FOUND=1
+              break
+            fi
+          done < /tmp/venue-ids.txt
+          [ "$FOUND" -eq 1 ] || { echo "Listelenen hiçbir hipodromda altı dolu koşudan oluşan altılı doğrulanamadı"; exit 1; }
           curl --fail --silent --show-error --max-time 30 "$BASE/api/ai-check" -o /tmp/gemini-check.json
           node -e 'const x=require("/tmp/gemini-check.json");if(!x.aiConnected)throw Error("Gemini bağlantısı başarısız: "+JSON.stringify(x));console.log("Gemini:",x.model,"yanıt:",x.response)'
