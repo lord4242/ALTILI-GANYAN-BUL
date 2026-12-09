@@ -108,6 +108,9 @@ class _CouponPageState extends State<CouponPage> {
   List<Map<String, dynamic>> venues = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> raceRows = <Map<String, dynamic>>[];
   List<Map<String, dynamic>> sixliPools = <Map<String, dynamic>>[];
+  bool analyzingAllRaces = false;
+  String allRaceAnalysisMessage = "";
+  List<Map<String, dynamic>> allRaceAnalyses = <Map<String, dynamic>>[];
   int selectedSixliNumber = 1;
   String? selectedVenueId;
   // Keep each sixli's selections independently. Switching between the 1st
@@ -407,6 +410,128 @@ class _CouponPageState extends State<CouponPage> {
     }
   }
 
+  Future<void> analyzeAllRaces() async {
+    if (analyzingAllRaces || selectedVenueId == null) return;
+    setState(() {
+      analyzingAllRaces = true;
+      allRaceAnalyses = <Map<String, dynamic>>[];
+      allRaceAnalysisMessage = 'TJK programındaki bütün koşular yapay zekâ ile inceleniyor...';
+    });
+    try {
+      final response = await http.post(
+        Uri.parse('$apiBaseUrl/api/analyze-races'),
+        headers: const {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'date': _isoDate(raceDate),
+          'venueId': selectedVenueId,
+          'scenario': 'balanced',
+        }),
+      ).timeout(const Duration(seconds: 90));
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200 || data['ok'] != true) {
+        throw Exception(data['message']?.toString() ?? 'Bütün koşular analiz edilemedi.');
+      }
+      final results = (data['analyses'] as List<dynamic>? ?? <dynamic>[])
+          .map((dynamic item) => Map<String, dynamic>.from(item as Map))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        allRaceAnalyses = results;
+        allRaceAnalysisMessage =
+            '${data['aiRaceCount'] ?? 0}/${data['raceCount'] ?? results.length} koşu AI tarafından değerlendirildi. '
+            '${data['aiError'] ?? ''}'.trim();
+        analyzingAllRaces = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        allRaceAnalysisMessage = 'Analiz yapılamadı: $error';
+        analyzingAllRaces = false;
+      });
+    }
+  }
+
+  Widget _allRaceAnalysisCard() {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: borderCol),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Text('TÜM KOŞULARIN YAPAY ZEKÂ ANALİZİ',
+            style: TextStyle(color: gold, fontSize: 14, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 7),
+          const Text('Altılı dışındaki koşular ve yurt dışı yarışları dâhil, seçili hipodromun TJK programındaki her koşu ayrı incelenir.',
+            style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.35)),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 44,
+            child: ElevatedButton.icon(
+              onPressed: analyzingAllRaces || selectedVenueId == null ? null : analyzeAllRaces,
+              icon: analyzingAllRaces
+                  ? const SizedBox(width: 17, height: 17, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                  : const Icon(Icons.auto_awesome, size: 18),
+              label: Text(analyzingAllRaces ? 'BÜTÜN KOŞULAR İNCELENİYOR' : 'BÜTÜN KOŞULARI ANALİZ ET',
+                style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: gold, foregroundColor: Colors.black,
+                disabledBackgroundColor: panelLight, disabledForegroundColor: Colors.white70,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ),
+          if (allRaceAnalysisMessage.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 8),
+            Text(allRaceAnalysisMessage, style: const TextStyle(color: Colors.white70, fontSize: 11)),
+          ],
+          ...allRaceAnalyses.map((race) {
+            final horses = race['horses'] as List<dynamic>? ?? <dynamic>[];
+            return Container(
+              margin: const EdgeInsets.only(top: 8),
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(color: panelDark, borderRadius: BorderRadius.circular(9)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(children: <Widget>[
+                    Expanded(child: Text(
+                      '${race['raceNumber']}. KOŞU  ${race['time'] ?? ''}',
+                      style: const TextStyle(color: gold, fontWeight: FontWeight.w900, fontSize: 13))),
+                    Text(race['aiUsed'] == true ? 'GEMINI AI' : 'TJK VERİSİ',
+                      style: const TextStyle(color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w800)),
+                  ]),
+                  if (horses.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 5),
+                      child: Wrap(spacing: 6, runSpacing: 5, children: horses.map((dynamic horse) =>
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(5)),
+                          child: Text('${horse['number']} - ${horse['name']}',
+                            style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w800)),
+                        )).toList()),
+                    )
+                  else
+                    const Padding(padding: EdgeInsets.only(top: 5), child: Text('Yeterli veri yok; tahmin üretilmedi.',
+                      style: TextStyle(color: Colors.white54, fontSize: 11))),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(race['reason']?.toString() ?? '',
+                      style: const TextStyle(color: Colors.white70, fontSize: 11, height: 1.35)),
+                  ),
+                ],
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
   Future<void> _checkProvider() async {
     var reachable = false;
     try {
@@ -620,6 +745,8 @@ class _CouponPageState extends State<CouponPage> {
               _budgetRow(),
               const SizedBox(height: 10),
               _couponCard(),
+              const SizedBox(height: 10),
+              _allRaceAnalysisCard(),
             ],
           ),
         ),
