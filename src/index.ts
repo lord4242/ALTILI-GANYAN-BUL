@@ -841,8 +841,14 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
     });
     if (!response.ok) return venue;
     const html = await response.text();
-    const matches = [...html.matchAll(/href=["']([^"']+\.pdf[^"']*)["']/gi)];
-    const pdf = matches.map(m => new URL(m[1].replace(/&amp;/g, "&"), venue.url).toString()).find(v => /GunlukYarisProgrami|YarisProgrami/i.test(v));
+    // TJK mirrors vary attribute casing/order and may append query parameters.
+    const hrefs = [...html.matchAll(/\\bhref\\s*=\\s*["']([^"']+)["']/gi)].map(m =>
+      m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
+    const pdfCandidates = hrefs.map(href => {
+      try { return new URL(href, venue.url).toString(); } catch { return ""; }
+    }).filter(value => value && /\\.pdf(?:[?#]|$)/i.test(value));
+    const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
+      pdfCandidates[0];
     return pdf ? { ...venue, programPdfUrl: pdf } : venue;
   } catch { return venue; }
 }
@@ -948,6 +954,13 @@ export default {
           selected = [await enrichVenueProgram(selected[0])];
           try {
             races = await fetchVenueRaces(selected[0]);
+            if (!races.length) {
+              return json({
+                ok: false, source: "TJK", date: isoDate, venueId: selected[0].id,
+                error: "TJK_RACE_DATA_UNAVAILABLE",
+                message: "TJK program sayfası yanıt verdi ancak koşu ve at tablosu okunamadı. Resmî PDF kaynağı da doğrulanamadı.",
+              }, 503);
+            }
           } catch (error) {
             // Do not turn an upstream TJK/PDF/parser failure into HTTP 200
             // with an empty race list. The Android client otherwise renders
