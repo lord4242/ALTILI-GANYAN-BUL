@@ -263,6 +263,10 @@ class _CouponPageState extends State<CouponPage> {
 
   bool get hasAllLegs => selections.every((Set<int> leg) => leg.isNotEmpty);
 
+  bool get hasVerifiedSelectedPool => sixliPools.any((pool) =>
+      (pool['sixliNumber'] as num?)?.toInt() == selectedSixliNumber &&
+      (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
+
   int get combinations =>
       hasAllLegs ? selections.fold<int>(1, (int v, Set<int> leg) => v * leg.length) : 0;
 
@@ -471,6 +475,42 @@ class _CouponPageState extends State<CouponPage> {
         analyzingAllRaces = false;
       });
     }
+  }
+
+  Widget _raceStatusCard() {
+    final String message = loadingRaces
+        ? 'TJK koşu ve at verileri yükleniyor...'
+        : racesMessage.trim().isNotEmpty
+            ? racesMessage
+            : 'Bu tarih ve hipodrom için koşu verisi bulunamadı.';
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: loadingRaces ? gold : orange),
+      ),
+      child: Row(
+        children: <Widget>[
+          if (loadingRaces)
+            const SizedBox(
+              width: 19,
+              height: 19,
+              child: CircularProgressIndicator(strokeWidth: 2.2, color: gold),
+            )
+          else
+            const Icon(Icons.warning_amber_rounded, color: orange, size: 21),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _programRacesCard() {
@@ -830,6 +870,10 @@ class _CouponPageState extends State<CouponPage> {
               const SizedBox(height: 8),
               _raceSelector(),
               const SizedBox(height: 8),
+              if (loadingRaces || (programRaces.isEmpty && racesMessage.isNotEmpty)) ...<Widget>[
+                _raceStatusCard(),
+                const SizedBox(height: 8),
+              ],
               _sixliSelector(),
               const SizedBox(height: 10),
               _budgetRow(),
@@ -1246,17 +1290,21 @@ class _CouponPageState extends State<CouponPage> {
             Expanded(
               flex: 6,
               child: InkWell(
-                onTap: generatingCoupon ? null : generateCoupon,
+                onTap: generatingCoupon || loadingRaces || !hasVerifiedSelectedPool
+                    ? null
+                    : generateCoupon,
                 borderRadius: BorderRadius.circular(13),
                 child: Container(
                   height: 52,
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(13),
-                    gradient: const LinearGradient(
+                    gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
-                      colors: <Color>[goldBright, gold, Color(0xFFE0A81E)],
+                      colors: hasVerifiedSelectedPool
+                          ? const <Color>[goldBright, gold, Color(0xFFE0A81E)]
+                          : const <Color>[Color(0xFF647080), Color(0xFF485362), Color(0xFF35404D)],
                     ),
                   ),
                   child: FittedBox(
@@ -1279,7 +1327,9 @@ class _CouponPageState extends State<CouponPage> {
                         Text(
                           generatingCoupon
                               ? 'KUPON HAZIRLANIYOR...'
-                              : 'Yapay Zekâ ile\nAltılı Kupon Oluştur',
+                              : hasVerifiedSelectedPool
+                                  ? 'Yapay Zekâ ile\nAltılı Kupon Oluştur'
+                                  : 'ÖNCE GEÇERLİ ALTILI YÜKLENMELİ',
                           textAlign: TextAlign.center,
                           maxLines: 2,
                           style: const TextStyle(
