@@ -362,7 +362,7 @@ class _CouponPageState extends State<CouponPage> {
     try {
       final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
         queryParameters: <String, String>{'date': requestedDate, 'venueId': venueId},
-      )).timeout(const Duration(seconds: 45));
+      )).timeout(const Duration(seconds: 120));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
