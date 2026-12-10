@@ -38,6 +38,31 @@ jobs:
           node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\n"))'
           # Match the Android app: test the current Europe/Istanbul programme date, not tomorrow before TJK publishes it.
           curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE" -o /tmp/all-venues.json
+          # Audit actual race/runner payloads for every TJK-listed venue.
+          # A venue list alone is not evidence that its programme can be parsed.
+          node -e 'const x=require("/tmp/all-venues.json");if(!x.ok||!Array.isArray(x.venues)||!x.venues.length)throw Error("TJK venue list missing");require("fs").writeFileSync("/tmp/all-venue-ids.tsv",x.venues.map(v=>v.id+"|"+v.name).join("\\n")+"\\n");console.log("TJK listed meetings to audit:",x.venues.length)'
+          : > /tmp/venue-audit-ok.txt
+          : > /tmp/venue-audit-failed.txt
+          export BASE DATE
+          cat /tmp/all-venue-ids.tsv | xargs -r -P 4 -I '{}' bash -c '
+            IFS="|" read -r ID NAME <<< "$1"
+            FILE="/tmp/venue-audit-$ID.json"
+            HTTP="$(curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$ID" -o "$FILE" -w "%{http_code}" || true)"
+            if HTTP="$HTTP" node -e '\''const x=require(process.argv[1]);if(process.env.HTTP!=="200"||x.ok!==true||!x.raceCount||!x.runnerCount||!Array.isArray(x.races)||x.races.some(r=>!Array.isArray(r.runners)||!r.runners.length))process.exit(1)'\'' "$FILE" 2>/dev/null; then
+              printf "%s|%s\\n" "$ID" "$NAME" >> /tmp/venue-audit-ok.txt
+            else
+              printf "%s|%s|HTTP_%s\\n" "$ID" "$NAME" "$HTTP" >> /tmp/venue-audit-failed.txt
+            fi
+          ' _ '{}'
+          TOTAL_VENUES="$(wc -l < /tmp/all-venue-ids.tsv | tr -d ' ')"
+          OK_VENUES="$(wc -l < /tmp/venue-audit-ok.txt | tr -d ' ')"
+          FAILED_VENUES="$(wc -l < /tmp/venue-audit-failed.txt | tr -d ' ')"
+          echo "TJK venue race-card audit: $OK_VENUES/$TOTAL_VENUES successful; $FAILED_VENUES unavailable"
+          if [ "$OK_VENUES" -le $((TOTAL_VENUES / 2)) ]; then
+            echo "BLOCKER: Most TJK-listed venues did not return a complete race/runner payload."
+            cat /tmp/venue-audit-failed.txt
+            exit 1
+          fi
           ANTALYA_ID="$(node -e 'const x=require("/tmp/all-venues.json");const v=(x.venues||[]).find(v=>/antalya/i.test(v.name||""));if(!v)throw Error("Antalya TJK programında bulunamadı: "+x.date);process.stdout.write(v.id)')"
           curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$ANTALYA_ID" -o /tmp/antalya-races.json
           node -e 'const x=require("/tmp/antalya-races.json");const pools=x.sixliPools||[];const valid=p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0);if(!x.ok||!x.raceCount||!x.runnerCount||!pools.some(p=>p.sixliNumber===1&&valid(p)))throw Error("Antalya 1. altılı doğrulaması başarısız: "+JSON.stringify({raceCount:x.raceCount,runnerCount:x.runnerCount,pools:pools.map(p=>({sixliNumber:p.sixliNumber,races:p.races?.length||0}))}));if(pools.some(p=>!valid(p)||![1,2].includes(p.sixliNumber)))throw Error("Antalya tek/çift altılı havuz yapısı geçersiz");console.log("Antalya yerli programı:",pools.map(p=>"Altılı "+p.sixliNumber+" / koşu "+p.races[0].number+"-"+p.races[5].number).join(", "), "| koşu:",x.raceCount,"| at:",x.runnerCount);'
