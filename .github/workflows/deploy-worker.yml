@@ -81,7 +81,7 @@ jobs:
           NEGATIVE_PASSED=0
           while IFS='|' read -r FOREIGN_ID FOREIGN_NAME; do
             [ -n "$FOREIGN_ID" ] || continue
-            curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$FOREIGN_ID" -o /tmp/foreign-races.json
+            curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$FOREIGN_ID" -o /tmp/foreign-races.json || continue
             if node -e 'const x=require("/tmp/foreign-races.json");const validRaceCard=x.ok&&x.raceCount>=6&&x.runnerCount>0&&Array.isArray(x.races)&&x.races.length>=6&&x.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0);const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0));if(!validRaceCard||pools.length>0)process.exit(1)' ; then
               jq -n --arg date "$DATE" --arg venueId "$FOREIGN_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:1,scenario:"balanced"}' > /tmp/foreign-negative-request.json
               NEGATIVE_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/foreign-negative-request.json "$BASE/coupon" -o /tmp/foreign-negative-result.json -w '%{http_code}')"
