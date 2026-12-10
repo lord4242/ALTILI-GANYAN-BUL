@@ -842,11 +842,11 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
     if (!response.ok) return venue;
     const html = await response.text();
     // TJK mirrors vary attribute casing/order and may append query parameters.
-    const hrefs = [...html.matchAll(/\\bhref\\s*=\\s*["']([^"']+)["']/gi)].map(m =>
+    const hrefs = [...html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)].map(m =>
       m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
     const pdfCandidates = hrefs.map(href => {
       try { return new URL(href, venue.url).toString(); } catch { return ""; }
-    }).filter(value => value && /\\.pdf(?:[?#]|$)/i.test(value));
+    }).filter(value => value && /\.pdf(?:[?#]|$)/i.test(value));
     const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
       pdfCandidates[0];
     return pdf ? { ...venue, programPdfUrl: pdf } : venue;
