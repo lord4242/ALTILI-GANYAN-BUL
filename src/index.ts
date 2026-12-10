@@ -860,7 +860,16 @@ export default {
           selected = [await enrichVenueProgram(selected[0])];
           try {
             races = await fetchVenueRaces(selected[0]);
-          } catch { /* Structured data remains unavailable if TJK cannot be read. */ }
+          } catch (error) {
+            // Do not turn an upstream TJK/PDF/parser failure into HTTP 200
+            // with an empty race list. The Android client otherwise renders
+            // a blank programme and cannot distinguish failure from no races.
+            return json({
+              ok: false, source: "TJK", date: isoDate, venueId: selected[0].id,
+              error: "TJK_RACE_DATA_UNAVAILABLE",
+              message: error instanceof Error ? error.message : "TJK koşu verisi okunamadı.",
+            }, 503);
+          }
         }
         return json({
           ok: true, source: "TJK", sourceType: "official_daily_program",
