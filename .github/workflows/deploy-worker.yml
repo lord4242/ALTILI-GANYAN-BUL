@@ -75,6 +75,28 @@ jobs:
             CHANTILLY_COUPON_HTTP="$(curl --silent --show-error --max-time 120 -H "Content-Type: application/json" --data-binary @/tmp/chantilly-coupon-request.json "$BASE/coupon" -o /tmp/chantilly-coupon.json -w '%{http_code}')"
             CHANTILLY_COUPON_HTTP="$CHANTILLY_COUPON_HTTP" node -e 'const x=require("/tmp/chantilly-coupon.json");if(process.env.CHANTILLY_COUPON_HTTP!=="503"||x.ok!==false||x.error!=="NO_VALID_SIXLI_PROGRAM"||x.generated===true)throw Error("Chantilly altılısız programda beklenen güvenli ret alınmadı (HTTP "+process.env.CHANTILLY_COUPON_HTTP+"): "+JSON.stringify(x).slice(0,1200));console.log("Chantilly: altılı yoksa kupon üretimi 503/NO_VALID_SIXLI_PROGRAM ile engellendi");'
           fi
+          # Require a real foreign TJK meeting with a parseable race card but no complete sixli.
+          # Names use the same country-suffix classification as src/index.ts.
+          node -e 'const x=require("/tmp/all-venues.json");const re=/\\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i;const vs=(x.venues||[]).filter(v=>re.test((v.name||"").trim()));require("fs").writeFileSync("/tmp/foreign-venue-ids.json",JSON.stringify(vs.map(v=>({id:v.id,name:v.name}))));console.log("TJK yabancı program adayları:",vs.length);'
+          NEGATIVE_PASSED=0
+          while IFS='|' read -r FOREIGN_ID FOREIGN_NAME; do
+            [ -n "$FOREIGN_ID" ] || continue
+            curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$FOREIGN_ID" -o /tmp/foreign-races.json
+            if node -e 'const x=require("/tmp/foreign-races.json");const validRaceCard=x.ok&&x.raceCount>=6&&x.runnerCount>0&&Array.isArray(x.races)&&x.races.length>=6&&x.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0);const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0));if(!validRaceCard||pools.length>0)process.exit(1)' ; then
+              jq -n --arg date "$DATE" --arg venueId "$FOREIGN_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:1,scenario:"balanced"}' > /tmp/foreign-negative-request.json
+              NEGATIVE_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/foreign-negative-request.json "$BASE/coupon" -o /tmp/foreign-negative-result.json -w '%{http_code}')"
+              NEGATIVE_HTTP="$NEGATIVE_HTTP" node -e 'const x=require("/tmp/foreign-negative-result.json");if(process.env.NEGATIVE_HTTP!=="503"||x.ok!==false||x.error!=="NO_VALID_SIXLI_PROGRAM"||x.generated===true)throw Error("Gerçek yabancı altılısız program güvenli biçimde reddedilmedi (HTTP "+process.env.NEGATIVE_HTTP+")");console.log("GERÇEK YABANCI NEGATİF TEST: OK | HTTP 503 | NO_VALID_SIXLI_PROGRAM");'
+              NEGATIVE_PASSED=1
+              break
+            fi
+          done < <(node -e 'for(const v of require("/tmp/foreign-venue-ids.json"))console.log(v.id+"|"+v.name)')
+          [ "$NEGATIVE_PASSED" -eq 1 ] || { echo "BLOCKER: Bu TJK çalıştırmasında en az 6 koşulu/atı parse edilmiş fakat altılı havuzu olmayan gerçek yabancı program bulunamadı; negatif test tamamlanmadı."; exit 1; }
+          # Chantilly second sixli is independently generated when its real pool exists.
+          if node -e 'const x=require("/tmp/chantilly-races.json");process.exit((x.sixliPools||[]).some(p=>p.sixliNumber===2)?0:1)'; then
+            jq -n --arg date "$DATE" --arg venueId "$CHANTILLY_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/chantilly-coupon2-request.json
+            CHANTILLY2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/chantilly-coupon2-request.json "$BASE/coupon" -o /tmp/chantilly-coupon2.json -w '%{http_code}')"
+            CHANTILLY2_HTTP="$CHANTILLY2_HTTP" node -e 'const x=require("/tmp/chantilly-coupon2.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!l.horses?.length))throw Error("Chantilly 2. altılı kupon testi başarısız (HTTP "+process.env.CHANTILLY2_HTTP+")");console.log("Chantilly 2. altılı kupon: OK");'
+          fi
           jq -n --arg date "$DATE" --arg venueId "$VENUE_ID" --arg scenario "balanced" '{date:$date,venueId:$venueId,scenario:$scenario}' > /tmp/analyze-request.json
           ANALYSIS_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/analyze-request.json "$BASE/api/analyze-races" -o /tmp/all-race-analysis.json -w '%{http_code}')"
           ANALYSIS_HTTP="$ANALYSIS_HTTP" node -e 'const x=require("/tmp/all-race-analysis.json");if(!x.ok||!x.raceCount||!Array.isArray(x.analyses)||x.analyses.length!==x.raceCount)throw Error("Bütün koşu analizi eksik (HTTP "+process.env.ANALYSIS_HTTP+"): "+JSON.stringify(x).slice(0,2500));if(!x.aiRaceCount||x.aiRaceCount!==x.raceCount)throw Error("Gemini tüm koşuları yanıtlamadı: "+x.aiRaceCount+"/"+x.raceCount+"; "+(x.aiError||""));console.log("Tüm koşu AI analizi:",x.aiRaceCount+"/"+x.raceCount,"| hipodrom:",x.venue,"| tarih:",x.date);'
