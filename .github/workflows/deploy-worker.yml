@@ -40,7 +40,7 @@ jobs:
           curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE" -o /tmp/all-venues.json
           # Audit actual race/runner payloads for every TJK-listed venue.
           # A venue list alone is not evidence that its programme can be parsed.
-          node -e 'const x=require("/tmp/all-venues.json");if(!x.ok||!Array.isArray(x.venues)||!x.venues.length)throw Error("TJK venue list missing");require("fs").writeFileSync("/tmp/all-venue-ids.tsv",x.venues.map(v=>v.id+"|"+v.name).join("\\n")+"\\n");console.log("TJK listed meetings to audit:",x.venues.length)'
+          node -e 'const x=require("/tmp/all-venues.json");if(!x.ok||!Array.isArray(x.venues)||!x.venues.length)throw Error("TJK venue list missing");require("fs").writeFileSync("/tmp/all-venue-ids.tsv",x.venues.map(v=>v.id+"|"+v.name).join("\n")+"\n");console.log("TJK listed meetings to audit:",x.venues.length)'
           : > /tmp/venue-audit-ok.txt
           : > /tmp/venue-audit-failed.txt
           export BASE DATE
@@ -49,9 +49,9 @@ jobs:
             FILE="/tmp/venue-audit-$ID.json"
             HTTP="$(curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$ID" -o "$FILE" -w "%{http_code}" || true)"
             if HTTP="$HTTP" node -e '\''const x=require(process.argv[1]);if(process.env.HTTP!=="200"||x.ok!==true||!x.raceCount||!x.runnerCount||!Array.isArray(x.races)||x.races.some(r=>!Array.isArray(r.runners)||!r.runners.length))process.exit(1)'\'' "$FILE" 2>/dev/null; then
-              printf "%s|%s\\n" "$ID" "$NAME" >> /tmp/venue-audit-ok.txt
+              printf "%s|%s\n" "$ID" "$NAME" >> /tmp/venue-audit-ok.txt
             else
-              printf "%s|%s|HTTP_%s\\n" "$ID" "$NAME" "$HTTP" >> /tmp/venue-audit-failed.txt
+              printf "%s|%s|HTTP_%s\n" "$ID" "$NAME" "$HTTP" >> /tmp/venue-audit-failed.txt
             fi
           ' _ '{}'
           TOTAL_VENUES="$(wc -l < /tmp/all-venue-ids.tsv | tr -d ' ')"
