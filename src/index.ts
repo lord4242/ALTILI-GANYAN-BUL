@@ -712,7 +712,7 @@ async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
       groups.sort((a, b) => b.y - a.y);
       for (const group of groups) {
         group.parts.sort((a, b) => a.x - b.x);
-        const line = group.parts.map(p => p.text).join(" ").replace(/\\s+/g, " ").trim();
+        const line = group.parts.map(p => p.text).join(" ").replace(/\s+/g, " ").trim();
         if (line) lines.push(line);
       }
     }
@@ -720,11 +720,11 @@ async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
     let current: Race | null = null;
     const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
     for (const line of lines) {
-      const heading = line.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i);
+      const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i);
       if (heading) {
         if (current && current.runners.length) races.push(current);
         const n = Number(heading[1]);
-        current = { number: n, title: "Koşu " + n, time: line.match(/\\b\\d{1,2}[:.]\\d{2}\\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
+        current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
         current.sixliNumber = getSixliNumber(line);
         current.sixliStart = current.sixliNumber !== null;
         continue;
@@ -736,19 +736,19 @@ async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
         current.sixliStart = true;
         continue;
       }
-      const row = line.match(/^\\s*(\\d{1,2})(?:\\s*\\(\\d{1,2}\\))?\\s+(.+)$/);
+      const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
       if (!row) continue;
       const number = Number(row[1]);
       if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
-      const words = row[2].trim().split(/\\s+/);
-      let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\\d{1,2}(?:y|yo|yr|yrs|a|age)(?:\\b|$)/i.test(word)));
-      if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\\d{2}(?:[,.]\\d)?$/.test(word));
+      const words = row[2].trim().split(/\s+/);
+      let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}(?:y|yo|yr|yrs|a|age)(?:\b|$)/i.test(word)));
+      if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
       if (boundary < 1) continue;
       const nameParts = words.slice(0, boundary);
-      const personStart = nameParts.findIndex((word, i) => i > 0 && /^[A-ZÇĞİÖŞÜ]\\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
+      const personStart = nameParts.findIndex((word, i) => i > 0 && /^[A-ZÇĞİÖŞÜ]\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
       const name = (personStart > 0 ? nameParts.slice(0, personStart) : nameParts).join(" ").replace(/[|·]+$/g, "").trim();
       if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
-      const weightMatch = line.match(/\\b(4[0-9]|5[0-9]|6[0-9])([,.]\\d)?\\b/);
+      const weightMatch = line.match(/\b(4[0-9]|5[0-9]|6[0-9])([,.]\d)?\b/);
       current.runners.push({
         number, name, jockey: null,
         weight: weightMatch ? (weightMatch[1] + (weightMatch[2] || "")).replace(",", ".") : null,
