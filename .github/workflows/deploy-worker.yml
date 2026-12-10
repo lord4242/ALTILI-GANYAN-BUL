@@ -77,7 +77,7 @@ jobs:
           fi
           # Require a real foreign TJK meeting with a parseable race card but no complete sixli.
           # Names use the same country-suffix classification as src/index.ts.
-          node -e 'const x=require("/tmp/all-venues.json");const re=/\\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i;const vs=(x.venues||[]).filter(v=>re.test((v.name||"").trim()));require("fs").writeFileSync("/tmp/foreign-venue-ids.json",JSON.stringify(vs.map(v=>({id:v.id,name:v.name}))));console.log("TJK yabancı program adayları:",vs.length);'
+          node -e 'const x=require("/tmp/all-venues.json");const re=/\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i;const vs=(x.venues||[]).filter(v=>re.test((v.name||"").trim()));require("fs").writeFileSync("/tmp/foreign-venue-ids.json",JSON.stringify(vs.map(v=>({id:v.id,name:v.name}))));console.log("TJK yabancı program adayları:",vs.length);'
           NEGATIVE_PASSED=0
           while IFS='|' read -r FOREIGN_ID FOREIGN_NAME; do
             [ -n "$FOREIGN_ID" ] || continue
