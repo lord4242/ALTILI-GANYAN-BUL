@@ -72,7 +72,7 @@ jobs:
           if [ -n "$BURSA_ID" ]; then
             echo "Bursa bugün TJK programında; Bursa altılı ayrıştırması zorunlu test ediliyor."
             curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$BURSA_ID" -o /tmp/test-races.json
-            if ! node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));console.log("Bursa:",x.raceCount,"koşu;",x.runnerCount,"at; altılı:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(",")||"YOK");if(!x.ok||!pools.length)process.exit(1)'; then
+            if ! node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));console.log("Bursa:",x.raceCount,"koşu;",x.runnerCount,"at; altılı:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(",")||"YOK");if(!pools.length)console.log("BURSA_DIAGNOSTIC",JSON.stringify({officialUrl:x.officialUrl,pdfUrl:x.programPdfUrl,races:(x.races||[]).map(r=>({number:r.number,title:r.title,sixliNumber:r.sixliNumber,runners:r.runners?.length}))}));if(!x.ok||!pools.length)process.exit(1)'; then
               echo "BLOCKER: Bursa TJK programında listeli ancak geçerli altılı havuzu API tarafından üretilemedi."
               exit 1
             fi
