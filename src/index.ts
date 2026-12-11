@@ -1200,6 +1200,13 @@ export default {
             }
           }
           aiPicks = recovered.length ? recovered : null;
+          // The initial whole-card request can return HTTP 503 while smaller
+          // batches still succeed. Do not surface that stale warning when every
+          // race ultimately received a validated Gemini pick.
+          const recoveredRaceNumbers = new Set(recovered.map(pick => pick.raceNumber));
+          if (races.every(race => recoveredRaceNumbers.has(race.number))) {
+            aiError = null;
+          }
         }
         const byRace = new Map((aiPicks ?? []).map(pick => [pick.raceNumber, pick]));
         const analyses = races.map(race => {
