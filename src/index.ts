@@ -16,6 +16,27 @@ const corsHeaders = {
 
 const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami";
 
+// Per-isolate short-lived request coalescing. This is a best-effort hot cache,
+// not durable storage: every key includes the official programme URL/date and
+// expires quickly so TJK corrections are picked up without serving stale cards.
+const HOT_CACHE_TTL_MS = 20_000;
+const hotRaceCache = new Map<string, { expiresAt: number; races: Race[] }>();
+const inFlightRaceFetches = new Map<string, Promise<Race[]>>();
+const hotVenueCache = new Map<string, { expiresAt: number; venues: Venue[] }>();
+const inFlightVenueFetches = new Map<string, Promise<Venue[]>>();
+
+function cloneRaces(races: Race[]): Race[] {
+  return races.map(race => ({ ...race, sixliEvidence: race.sixliEvidence ? [...race.sixliEvidence] : undefined,
+    runners: race.runners.map(runner => ({ ...runner, raw: [...runner.raw] })) }));
+}
+function cloneVenues(venues: Venue[]): Venue[] { return venues.map(venue => ({ ...venue })); }
+function pruneHotCache<T extends { expiresAt: number }>(cache: Map<string, T>) {
+  const now = Date.now();
+  for (const [key, value] of cache) if (value.expiresAt <= now) cache.delete(key);
+  while (cache.size > 100) cache.delete(cache.keys().next().value!);
+}
+
+
 type Venue = { name: string; id: string; url: string; programPdfUrl?: string };
 function isDomesticVenue(name: string): boolean { return !/\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i.test(name.trim()); }
 type RiskScenario = "safe" | "balanced" | "surprise";
@@ -85,6 +106,24 @@ function normalizeSixliPoolNumbers(input: Race[]): Race[] {
 }
 
 async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
+  const cacheKey = venue.url + "|" + (venue.programPdfUrl || "");
+  pruneHotCache(hotRaceCache);
+  const cached = hotRaceCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cloneRaces(cached.races);
+  const pending = inFlightRaceFetches.get(cacheKey);
+  if (pending) return cloneRaces(await pending);
+  const operation = fetchVenueRacesUncached(venue);
+  inFlightRaceFetches.set(cacheKey, operation);
+  try {
+    const races = await operation;
+    if (races.length) hotRaceCache.set(cacheKey, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, races: cloneRaces(races) });
+    return cloneRaces(races);
+  } finally {
+    inFlightRaceFetches.delete(cacheKey);
+  }
+}
+
+async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   let races: Race[] = [];
   let lastHttpStatus = 0;
   // TJK intermittently serves an incomplete/empty HTML response to edge
@@ -178,6 +217,23 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
 }
 
 async function getTjkVenues(date: string): Promise<Venue[]> {
+  pruneHotCache(hotVenueCache);
+  const cached = hotVenueCache.get(date);
+  if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
+  const pending = inFlightVenueFetches.get(date);
+  if (pending) return cloneVenues(await pending);
+  const operation = getTjkVenuesUncached(date);
+  inFlightVenueFetches.set(date, operation);
+  try {
+    const venues = await operation;
+    if (venues.length) hotVenueCache.set(date, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, venues: cloneVenues(venues) });
+    return cloneVenues(venues);
+  } finally {
+    inFlightVenueFetches.delete(date);
+  }
+}
+
+async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   // Fetch TJK's first-party daily programme mirrors concurrently. The old
   // sequential 3 x 12s fallback exceeded the mobile app's initial request
   // window before it could even show the venue selector.
@@ -1179,8 +1235,8 @@ export default {
         const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number; scenario?: string; previousCoupon?: number[][] };
         const isoDate = body.date ?? getIstanbulDateISO();
         const tjkDate = dateToTjk(isoDate);
-        if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
-          return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih ve pozitif bütçe gerekli." }, 400);
+        if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0 || (body.budget ?? 0) > 100000 || (body.sixliNumber !== undefined && body.sixliNumber !== 1 && body.sixliNumber !== 2) || (body.venueId !== undefined && (typeof body.venueId !== "string" || body.venueId.length > 40)))
+          return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih, 1-100000 arası bütçe, geçerli altılı numarası ve hipodrom gerekli." }, 400);
         const venues = await getTjkVenues(tjkDate);
         const candidateVenues = body.venueId ? venues.filter(v => v.id === body.venueId) : venues;
         if (body.venueId && candidateVenues.length === 0)
@@ -1299,8 +1355,9 @@ export default {
         // Do not return the exact same six-leg ticket twice in succession.
         // If the new result matches the previous coupon, replace one weakest
         // selected horse with the strongest unused, data-backed alternative.
-        const previousCoupon = Array.isArray(body.previousCoupon) && body.previousCoupon.length === 6
-          ? body.previousCoupon.map(leg => Array.isArray(leg) ? leg.map(Number).filter(Number.isInteger).sort((a,b)=>a-b) : [])
+        const previousCoupon = Array.isArray(body.previousCoupon) && body.previousCoupon.length === 6 &&
+          body.previousCoupon.every(leg => Array.isArray(leg) && leg.length <= 99 && leg.every(number => Number.isInteger(number) && number >= 1 && number <= 99))
+          ? body.previousCoupon.map(leg => leg.map(Number).sort((a,b)=>a-b))
           : [];
         const isSameAsPrevious = previousCoupon.length === 6 && trimmed.every((leg, index) => {
           const current = leg.map(h => h.number).sort((a,b)=>a-b);
