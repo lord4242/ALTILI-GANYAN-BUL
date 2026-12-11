@@ -522,8 +522,17 @@ function parseRaceProgramLegacy(html: string): Race[] {
       const numberFromNo = numberCell.match(/^\s*(\d{1,2})\b/);
       const number = Number(numberFromNo?.[1] ?? numberFromName?.[1] ?? "");
       if (!Number.isInteger(number) || number < 1 || number > 99) continue;
-      const name = nameCell.replace(/^\s*\d{1,2}\s*[.)-]\s*/, "")
+      // Some TJK programme rows append equipment codes and their long
+      // explanations to the horse-name cell (e.g. "ERSELEFE KG Kapalı gözlük
+      // takılacağını ifade eder..."). Keep the horse name only; equipment
+      // notes must never be sent to Gemini or displayed as part of a horse name.
+      const rawHorseName = nameCell.replace(/^\s*\d{1,2}\s*[.)-]\s*/, "")
         .replace(/\s*\([^)]*\)\s*$/, "").trim();
+      const equipmentStart = rawHorseName.split(/\s+/).findIndex((word, index) =>
+        index > 0 && /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i.test(word.replace(/[.,]/g, "")));
+      const name = (equipmentStart > 0
+        ? rawHorseName.split(/\s+/).slice(0, equipmentStart).join(" ")
+        : rawHorseName).trim();
       if (!name || !/[A-Za-zÇĞİÖŞÜçğıöşü]{2,}/.test(name)) continue;
       const numeric = (value: string | undefined): number | null => {
         if (!value) return null;
