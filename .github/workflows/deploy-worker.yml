@@ -124,7 +124,28 @@ jobs:
             COUPON2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/coupon2-request.json "$BASE/coupon" -o /tmp/coupon2-result.json -w '%{http_code}')"
             COUPON2_HTTP="$COUPON2_HTTP" SECOND_SIXLI_VENUE_NAME="$SECOND_SIXLI_VENUE_NAME" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log(process.env.SECOND_SIXLI_VENUE_NAME+" 2. altılı kupon: OK");'
           else
-            echo "Bugünkü yerel TJK programlarında ikinci altılı yayımlanmamış; 2. altılı testi veri olmadığı için atlandı."
+            echo "Bugünkü TJK programlarında ikinci altılı yayımlanmamış; 2. altılı pozitif testi veri olmadığı için atlandı."
+          fi
+          # Negative control: a meeting with exactly one official sixli must not
+          # get a fabricated second pool merely because it has enough races.
+          ONE_POOL_VENUE_ID=""
+          ONE_POOL_VENUE_NAME=""
+          while IFS='|' read -r VENUE_ID VENUE_NAME; do
+            [ -n "$VENUE_ID" ] || continue
+            ONE_CARD="/tmp/venue-audit-$VENUE_ID.json"
+            [ -s "$ONE_CARD" ] || continue
+            if node -e 'const x=require(process.argv[1]);const valid=p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length);const one=(x.sixliPools||[]).some(p=>p.sixliNumber===1&&valid(p));const two=(x.sixliPools||[]).some(p=>p.sixliNumber===2&&valid(p));process.exit(one&&!two?0:1)' "$ONE_CARD"; then
+              ONE_POOL_VENUE_ID="$VENUE_ID"
+              ONE_POOL_VENUE_NAME="$VENUE_NAME"
+              break
+            fi
+          done < /tmp/venue-audit-ok.txt
+          if [ -n "$ONE_POOL_VENUE_ID" ]; then
+            jq -n --arg date "$DATE" --arg venueId "$ONE_POOL_VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/one-pool-negative-request.json
+            ONE_POOL_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/one-pool-negative-request.json "$BASE/coupon" -o /tmp/one-pool-negative-result.json -w '%{http_code}')"
+            ONE_POOL_HTTP="$ONE_POOL_HTTP" ONE_POOL_VENUE_NAME="$ONE_POOL_VENUE_NAME" node -e 'const x=require("/tmp/one-pool-negative-result.json");if(process.env.ONE_POOL_HTTP!=="503"||x.ok!==false||x.error!=="NO_VALID_SIXLI_PROGRAM"||x.generated===true)throw Error("Tek altılılı programda sahte 2. altılı üretildi: "+process.env.ONE_POOL_VENUE_NAME+" (HTTP "+process.env.ONE_POOL_HTTP+")");console.log("TEK ALTILI NEGATİF TEST: OK | "+process.env.ONE_POOL_VENUE_NAME+" | sahte 2. altılı reddedildi");'
+          else
+            echo "INFO: Tek altılılı, eksiksiz kontrol programı bulunamadı; sahte 2. altılı negatif testi atlandı."
           fi
           # Check a foreign TJK meeting independently; no-sixli foreign meetings must not get a fake coupon.
           # Require a real foreign TJK meeting with a parseable race card but no complete sixli.
