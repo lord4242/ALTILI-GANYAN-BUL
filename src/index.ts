@@ -238,7 +238,10 @@ function getSixliNumber(value: string): number | null {
     .replace(/&#39;|&apos;|&#x27;|&rsquo;/gi, "'")
     .replace(/&#x2019;/gi, "'")
     .replace(/\s+/g, " ");
-  const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])\s*ganyan\b/i);
+  // Some TJK cards shorten the label to "1. Altılı" / "2. 6'lı"
+  // and omit the word "Ganyan". Accept both the full and abbreviated
+  // official labels, while requiring a delimiter after the label.
+  const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])(?:\s*ganyan)?(?=\s|[(:;,.]|$)/i);
   return match ? Number(match[1]) : null;
 }
 
