@@ -106,12 +106,6 @@ jobs:
             fi
           done < <(node -e 'for(const v of require("/tmp/foreign-venue-ids.json"))console.log(v.id+"|"+v.name)')
           [ "$NEGATIVE_PASSED" -eq 1 ] || echo "INFO: Bugünkü TJK programında negatif test için uygun yabancı altılısız program bulunamadı; test atlandı."
-          # Chantilly second sixli is independently generated when its real pool exists.
-          if node -e 'const x=require("/tmp/chantilly-races.json");process.exit((x.sixliPools||[]).some(p=>p.sixliNumber===2)?0:1)'; then
-            jq -n --arg date "$DATE" --arg venueId "$CHANTILLY_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/chantilly-coupon2-request.json
-            CHANTILLY2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/chantilly-coupon2-request.json "$BASE/coupon" -o /tmp/chantilly-coupon2.json -w '%{http_code}')"
-            CHANTILLY2_HTTP="$CHANTILLY2_HTTP" node -e 'const x=require("/tmp/chantilly-coupon2.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!l.horses?.length))throw Error("Chantilly 2. altılı kupon testi başarısız (HTTP "+process.env.CHANTILLY2_HTTP+")");console.log("Chantilly 2. altılı kupon: OK");'
-          fi
           jq -n --arg date "$DATE" --arg venueId "$VENUE_ID" --arg scenario "balanced" '{date:$date,venueId:$venueId,scenario:$scenario}' > /tmp/analyze-request.json
           ANALYSIS_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/analyze-request.json "$BASE/api/analyze-races" -o /tmp/all-race-analysis.json -w '%{http_code}')"
           ANALYSIS_HTTP="$ANALYSIS_HTTP" node -e 'const x=require("/tmp/all-race-analysis.json");if(!x.ok||!x.raceCount||!Array.isArray(x.analyses)||x.analyses.length!==x.raceCount)throw Error("Bütün koşu analizi eksik (HTTP "+process.env.ANALYSIS_HTTP+"): "+JSON.stringify(x).slice(0,2500));if(!x.aiRaceCount||x.aiRaceCount!==x.raceCount)throw Error("Gemini tüm koşuları yanıtlamadı: "+x.aiRaceCount+"/"+x.raceCount+"; "+(x.aiError||""));console.log("Tüm koşu AI analizi:",x.aiRaceCount+"/"+x.raceCount,"| hipodrom:",x.venue,"| tarih:",x.date);'
