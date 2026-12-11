@@ -753,14 +753,17 @@ function parseTjkPdfLines(lines: string[]): Race[] {
 
     // PDF text extraction may split the sixli label over adjacent text rows.
     // Inspect only this row and the immediately following row, never a later race.
-    const markerNumber = getSixliNumber(lines.slice(i, Math.min(lines.length, i + 2)).join(" "));
+    const markerOnLine = getSixliNumber(line);
+    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
+    const markerNumber = markerOnLine ?? (!row
+      ? getSixliNumber(lines.slice(i, Math.min(lines.length, i + 2)).join(" "))
+      : null);
     if (markerNumber !== null) {
       current.sixliNumber = markerNumber;
       current.sixliStart = true;
-      continue;
+      if (!row) continue;
     }
 
-    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
     if (!row) continue;
     const number = Number(row[1]);
     if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
