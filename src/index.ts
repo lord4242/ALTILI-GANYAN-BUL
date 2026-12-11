@@ -254,7 +254,16 @@ function getSixliNumber(value: string): number | null {
   // Some official cards put the number after the bet label:
   // "6'lı Ganyan 1. Koşudan Başlar".
   const reversed = normalized.match(/(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])\s*ganyan\s*([12])\s*\.?\s*(?:koşu)?/i);
-  return reversed ? Number(reversed[1]) : null;
+  if (reversed) return Number(reversed[1]);
+
+  // TJK official PDFs often print the first pool simply as
+  // "6'LI GANYAN bu koşudan başlar" without the "1." prefix.
+  // Do not confuse "KARMA 6'LI GANYAN" with the standard first pool.
+  if (!/\bkarma\s+6\s*['’`´]?\s*l[ıi]\s*ganyan/i.test(normalized) &&
+      /(?:^|[^\p{L}\d])6\s*['’`´]?\s*l[ıi]\s*ganyan\b/iu.test(normalized)) {
+    return 1;
+  }
+  return null;
 }
 
 function cleanCell(value: string): string {
