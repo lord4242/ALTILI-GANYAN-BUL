@@ -267,8 +267,8 @@ function getSixliNumber(value: string): number | null {
   const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])(?:\s*ganyan)?(?=\s|[(:;,.]|$)/i);
   if (match) return Number(match[1]);
   // Some cards spell out the ordinal instead of using the numeric label.
-  if (/\\bikinci\\s+(?:6\\s*['’`´]?\\s*l[ıi]|altıl[ıi])(?:\\s*ganyan)?\\b/i.test(normalized)) return 2;
-  if (/\\bbirinci\\s+(?:6\\s*['’`´]?\\s*l[ıi]|altıl[ıi])(?:\\s*ganyan)?\\b/i.test(normalized)) return 1;
+  if (/\bikinci\s+(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])(?:\s*ganyan)?\b/i.test(normalized)) return 2;
+  if (/\bbirinci\s+(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])(?:\s*ganyan)?\b/i.test(normalized)) return 1;
   // Some official cards put the number after the bet label:
   // "6'lı Ganyan 1. Koşudan Başlar".
   const reversed = normalized.match(/(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])\s*ganyan\s*([12])\s*\.?\s*(?:koşu)?/i);
