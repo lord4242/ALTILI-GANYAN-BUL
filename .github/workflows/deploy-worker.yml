@@ -100,13 +100,30 @@ jobs:
           GEMINI_HTTP="$GEMINI_HTTP" node -e 'const x=require("/tmp/gemini-check.json");if(!x.aiConnected)throw Error("Gemini bağlantısı başarısız (HTTP "+process.env.GEMINI_HTTP+"): "+JSON.stringify(x));console.log("Gemini:",x.model,"yanıt:",x.response)'
           VENUE_ID="$TEST_VENUE_ID"
           export TEST_VENUE_NAME
-          # Validate the second sixli independently when TJK publishes it.
-          if node -e 'const x=require("/tmp/test-races.json");process.exit((x.sixliPools||[]).some(p=>p.sixliNumber===2)?0:1)'; then
-            jq -n --arg date "$DATE" --arg venueId "$TEST_VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/coupon2-request.json
+          # Search every audited domestic meeting for a real second sixli.
+          # Testing only the first valid meeting (often a one-pool venue) can
+          # leave second-pool parsing untested even when another venue has it.
+          SECOND_SIXLI_VENUE_ID=""
+          SECOND_SIXLI_VENUE_NAME=""
+          while IFS='|' read -r VENUE_ID VENUE_NAME; do
+            [ -n "$VENUE_ID" ] || continue
+            if [[ "$VENUE_NAME" =~ (ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Katar|Bahreyn|Suudi Arabistan|Hong\ Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$ ]]; then
+              continue
+            fi
+            curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/second-sixli-races.json || continue
+            if node -e 'const x=require("/tmp/second-sixli-races.json");const p=(x.sixliPools||[]).find(p=>p.sixliNumber===2&&Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));process.exit(p?0:1)'; then
+              SECOND_SIXLI_VENUE_ID="$VENUE_ID"
+              SECOND_SIXLI_VENUE_NAME="$VENUE_NAME"
+              break
+            fi
+          done < /tmp/venue-audit-ok.txt
+          if [ -n "$SECOND_SIXLI_VENUE_ID" ]; then
+            echo "Gerçek 2. altılı bulundu: $SECOND_SIXLI_VENUE_NAME ($SECOND_SIXLI_VENUE_ID)"
+            jq -n --arg date "$DATE" --arg venueId "$SECOND_SIXLI_VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/coupon2-request.json
             COUPON2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/coupon2-request.json "$BASE/coupon" -o /tmp/coupon2-result.json -w '%{http_code}')"
-            COUPON2_HTTP="$COUPON2_HTTP" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("Seçilen hipodrom 2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log(process.env.TEST_VENUE_NAME+" 2. altılı kupon: OK");'
+            COUPON2_HTTP="$COUPON2_HTTP" SECOND_SIXLI_VENUE_NAME="$SECOND_SIXLI_VENUE_NAME" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log(process.env.SECOND_SIXLI_VENUE_NAME+" 2. altılı kupon: OK");'
           else
-            echo "Seçilen hipodromda 2. altılı yok; sahte ikinci kupon üretilmedi."
+            echo "Bugünkü yerel TJK programlarında ikinci altılı yayımlanmamış; 2. altılı testi veri olmadığı için atlandı."
           fi
           # Check a foreign TJK meeting independently; no-sixli foreign meetings must not get a fake coupon.
           # Require a real foreign TJK meeting with a parseable race card but no complete sixli.
