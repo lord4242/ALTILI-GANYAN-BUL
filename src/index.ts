@@ -69,6 +69,21 @@ function completeSixliCount(races: Race[]): number {
   }).length;
 }
 
+// If the official card repeats the unnumbered "6'lı Ganyan bu koşudan başlar"
+ // marker, the second occurrence is the second pool. Some TJK HTML/PDF
+ // layouts omit the 1./2. prefix entirely, so a per-race parser alone would
+ // otherwise label both starts as pool 1 and hide pool 2 in the app.
+function normalizeSixliPoolNumbers(input: Race[]): Race[] {
+  const races = [...input].sort((a, b) => a.number - b.number);
+  const explicitSecond = races.some(race => race.sixliNumber === 2);
+  const firstMarkers = races.filter(race => race.sixliNumber === 1);
+  if (!explicitSecond && firstMarkers.length >= 2) {
+    firstMarkers[1].sixliNumber = 2;
+    firstMarkers[1].sixliStart = true;
+  }
+  return races;
+}
+
 async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
   let races: Race[] = [];
   let lastHttpStatus = 0;
@@ -101,12 +116,12 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
       const contentType = response.headers.get("content-type") || "";
       if (/application\/pdf/i.test(contentType)) {
         const bytes = new Uint8Array(await response.arrayBuffer());
-        const pdfRaces = await parseTjkPdfBytes(bytes);
+        const pdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
         if (pdfRaces.length > races.length) races = pdfRaces;
       } else {
         const html = await response.text();
         if (html.length > 500) {
-          const parsed = parseRaceProgram(html);
+          const parsed = normalizeSixliPoolNumbers(parseRaceProgram(html));
           if (parsed.length > races.length) races = parsed;
         }
       }
@@ -119,7 +134,7 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
   // complete sixli could not be reconstructed.
   if (races.length < 6 || completeSixliCount(races) < 2) {
     const enriched = venue.programPdfUrl ? venue : await enrichVenueProgram(venue);
-    const pdfRaces = await fetchAndParseTjkPdf(enriched);
+    const pdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
     if (completeSixliCount(pdfRaces) > completeSixliCount(races) ||
         (completeSixliCount(pdfRaces) === completeSixliCount(races) && pdfRaces.length > races.length)) {
       races = pdfRaces;
@@ -130,7 +145,7 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
   if (!races.length && lastHttpStatus >= 400) {
     throw new Error("TJK program source returned HTTP " + lastHttpStatus + " and no parseable official PDF was found.");
   }
-  return races;
+  return normalizeSixliPoolNumbers(races);
 }
 
 async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
@@ -251,6 +266,9 @@ function getSixliNumber(value: string): number | null {
   // official labels, while requiring a delimiter after the label.
   const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])(?:\s*ganyan)?(?=\s|[(:;,.]|$)/i);
   if (match) return Number(match[1]);
+  // Some cards spell out the ordinal instead of using the numeric label.
+  if (/\\bikinci\\s+(?:6\\s*['’`´]?\\s*l[ıi]|altıl[ıi])(?:\\s*ganyan)?\\b/i.test(normalized)) return 2;
+  if (/\\bbirinci\\s+(?:6\\s*['’`´]?\\s*l[ıi]|altıl[ıi])(?:\\s*ganyan)?\\b/i.test(normalized)) return 1;
   // Some official cards put the number after the bet label:
   // "6'lı Ganyan 1. Koşudan Başlar".
   const reversed = normalized.match(/(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])\s*ganyan\s*([12])\s*\.?\s*(?:koşu)?/i);
