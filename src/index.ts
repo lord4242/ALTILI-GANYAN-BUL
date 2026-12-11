@@ -250,7 +250,11 @@ function getSixliNumber(value: string): number | null {
   // and omit the word "Ganyan". Accept both the full and abbreviated
   // official labels, while requiring a delimiter after the label.
   const match = normalized.match(/(?:^|[^\d])([12])\s*\.?\s*(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])(?:\s*ganyan)?(?=\s|[(:;,.]|$)/i);
-  return match ? Number(match[1]) : null;
+  if (match) return Number(match[1]);
+  // Some official cards put the number after the bet label:
+  // "6'lı Ganyan 1. Koşudan Başlar".
+  const reversed = normalized.match(/(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi])\s*ganyan\s*([12])\s*\.?\s*(?:koşu)?/i);
+  return reversed ? Number(reversed[1]) : null;
 }
 
 function cleanCell(value: string): string {
