@@ -76,7 +76,7 @@ class CouponPage extends StatefulWidget {
   State<CouponPage> createState() => _CouponPageState();
 }
 
-class _CouponPageState extends State<CouponPage> {
+class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   // Production Worker: TJK official programme is the source of truth.
   static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
 
@@ -151,19 +151,27 @@ class _CouponPageState extends State<CouponPage> {
       // Restore the last active programme context as well as the coupons.
       // Otherwise a saved coupon for a non-default venue/date looks missing
       // after the app restarts because the first venue is selected again.
+      // A saved programme date is only a coupon-restoration context, not
+      // the live feed date. Never reopen yesterday's TJK programme after
+      // midnight: start on today's local calendar date and fetch fresh data.
+      final today = _calendarDay(DateTime.now());
       final savedDate = decoded['activeDate']?.toString();
-      if (savedDate != null) {
-        final parsedDate = DateTime.tryParse(savedDate);
-        if (parsedDate != null) raceDate = parsedDate;
-      }
+      final parsedDate = savedDate == null ? null : DateTime.tryParse(savedDate);
+      final savedDateIsToday = parsedDate != null &&
+          _isoDate(_calendarDay(parsedDate)) == _isoDate(today);
+      raceDate = today;
+      _followsToday = true;
       final savedVenue = decoded['activeVenueId']?.toString();
-      if (savedVenue != null && savedVenue.isNotEmpty) {
+      if (savedDateIsToday && savedVenue != null && savedVenue.isNotEmpty) {
         selectedVenueId = savedVenue;
+      } else {
+        selectedVenueId = null;
       }
       final savedSixli = decoded['activeSixliNumber'];
-      if (savedSixli is num && (savedSixli == 1 || savedSixli == 2)) {
-        selectedSixliNumber = savedSixli.toInt();
-      }
+      selectedSixliNumber = savedDateIsToday &&
+              savedSixli is num && (savedSixli == 1 || savedSixli == 2)
+          ? savedSixli.toInt()
+          : 1;
     } catch (_) {
       // A damaged old preference must not prevent the live TJK programme loading.
     }
@@ -260,6 +268,39 @@ class _CouponPageState extends State<CouponPage> {
   ];
 
   DateTime raceDate = DateTime.now();
+  bool _followsToday = true;
+  Timer? _dayRolloverTimer;
+
+  DateTime _calendarDay(DateTime value) =>
+      DateTime(value.year, value.month, value.day);
+
+  Future<void> _refreshForTodayIfNeeded() async {
+    if (!_followsToday || !mounted) return;
+    final today = _calendarDay(DateTime.now());
+    if (_isoDate(today) == _isoDate(raceDate)) return;
+    setState(() {
+      _saveActiveSelections();
+      raceDate = today;
+      selectedVenueId = null;
+      selectedSixliNumber = 1;
+      raceRows = <Map<String, dynamic>>[];
+      programRaces = <Map<String, dynamic>>[];
+      sixliPools = <Map<String, dynamic>>[];
+      allRaceAnalyses = <Map<String, dynamic>>[];
+      allRaceAnalysisMessage = '';
+      analyzingAllRaces = false;
+      _clearActiveSelections();
+    });
+    await _persistSavedCoupons();
+    await _loadVenues();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_refreshForTodayIfNeeded());
+    }
+  }
 
   bool get hasAllLegs => selections.every((Set<int> leg) => leg.isNotEmpty);
 
@@ -280,6 +321,11 @@ class _CouponPageState extends State<CouponPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _dayRolloverTimer = Timer.periodic(
+      const Duration(minutes: 1),
+      (_) => unawaited(_refreshForTodayIfNeeded()),
+    );
     _checkProvider();
     _initializeApp();
   }
@@ -702,6 +748,8 @@ class _CouponPageState extends State<CouponPage> {
 
   @override
   void dispose() {
+    _dayRolloverTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     budgetController.dispose();
     super.dispose();
   }
@@ -717,7 +765,8 @@ class _CouponPageState extends State<CouponPage> {
     if (picked != null) {
       setState(() {
         _saveActiveSelections();
-        raceDate = picked;
+        raceDate = _calendarDay(picked);
+        _followsToday = _isoDate(raceDate) == _isoDate(_calendarDay(DateTime.now()));
         _analysisRequestId++;
         selectedSixliNumber = 1;
         raceRows = <Map<String, dynamic>>[];
