@@ -110,8 +110,9 @@ jobs:
             if [[ "$VENUE_NAME" =~ (ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Katar|Bahreyn|Suudi Arabistan|Hong\ Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$ ]]; then
               continue
             fi
-            curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/second-sixli-races.json || continue
-            if node -e 'const x=require("/tmp/second-sixli-races.json");const p=(x.sixliPools||[]).find(p=>p.sixliNumber===2&&Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));process.exit(p?0:1)'; then
+            SECOND_CARD="/tmp/venue-audit-$VENUE_ID.json"
+            [ -s "$SECOND_CARD" ] || continue
+            if node -e 'const x=require(process.argv[1]);const p=(x.sixliPools||[]).find(p=>p.sixliNumber===2&&Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));process.exit(p?0:1)' "$SECOND_CARD"; then
               SECOND_SIXLI_VENUE_ID="$VENUE_ID"
               SECOND_SIXLI_VENUE_NAME="$VENUE_NAME"
               break
