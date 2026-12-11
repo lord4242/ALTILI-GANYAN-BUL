@@ -37,6 +37,14 @@ function dateToTjk(value: string): string | null {
   return day + "/" + month + "/" + year;
 }
 
+function getIstanbulDateISO(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+  return part("year") + "-" + part("month") + "-" + part("day");
+}
+
 function getIstanbulClockMinutes(): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Europe/Istanbul", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
@@ -85,7 +93,7 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
     try {
       const response = await fetch(venue.url, {
         headers,
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.timeout(12000),
         cf: { cacheTtl: 30, cacheEverything: true },
       });
       lastHttpStatus = response.status;
@@ -181,8 +189,8 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
           Referer: "https://www.tjk.org/",
           "Cache-Control": "no-cache",
         },
-        signal: AbortSignal.timeout(8500),
-        cf: { cacheTtl: 60, cacheEverything: true },
+        signal: AbortSignal.timeout(7000),
+        cf: { cacheTtl: 30, cacheEverything: true },
       });
       if (!response.ok) return "";
       const html = await response.text();
@@ -765,15 +773,13 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   const original = venue.programPdfUrl;
   const candidates = [
     original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
-    original.replace(/\.pdf$/i, "-TR.pdf"),
-    original.replace(/-TR\.pdf$/i, ".pdf"),
     original,
   ].filter((value, index, all) => all.indexOf(value) === index);
   for (const pdfUrl of candidates) {
     try {
       const response = await fetch(pdfUrl, {
         headers: { Accept: "application/pdf", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
-        signal: AbortSignal.timeout(18000),
+        signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) continue;
       const bytes = new Uint8Array(await response.arrayBuffer());
@@ -836,7 +842,7 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   try {
     const response = await fetch(venue.url, {
       headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return venue;
     const html = await response.text();
@@ -921,7 +927,7 @@ export default {
 
     if (path === "/api/races") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
-      const isoDate = url.searchParams.get("date") ?? new Date().toISOString().slice(0, 10);
+      const isoDate = url.searchParams.get("date") ?? getIstanbulDateISO();
       const tjkDate = dateToTjk(isoDate);
       if (!tjkDate) return json({ ok: false, error: "date must be a valid YYYY-MM-DD date" }, 400);
       try {
@@ -998,7 +1004,7 @@ export default {
       if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       try {
         const body = await request.json() as { date?: string; venueId?: string; scenario?: string };
-        const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
+        const isoDate = body.date ?? getIstanbulDateISO();
         if (!dateToTjk(isoDate) || !body.venueId) return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih ve hipodrom gerekli." }, 400);
         const venues = await getTjkVenues(dateToTjk(isoDate)!);
         const venue = venues.find(item => item.id === body.venueId);
@@ -1063,7 +1069,7 @@ export default {
       if (request.method !== "POST") return json({ ok: false, error: "Method not allowed" }, 405);
       try {
         const body = await request.json() as { date?: string; venueId?: string; budget?: number; sixliNumber?: number; scenario?: string; previousCoupon?: number[][] };
-        const isoDate = body.date ?? new Date().toISOString().slice(0, 10);
+        const isoDate = body.date ?? getIstanbulDateISO();
         const tjkDate = dateToTjk(isoDate);
         if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0)
           return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih ve pozitif bütçe gerekli." }, 400);
