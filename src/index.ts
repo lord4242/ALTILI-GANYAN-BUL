@@ -249,7 +249,95 @@ type Runner = {
   draw: string | null; recentForm: string | null; handicap: number | null;
   agf: number | null; odds: number | null; raw: string[];
 };
-type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; sixliNumber?: number | null; runners: Runner[] };
+type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; sixliNumber?: number | null; sixliEvidence?: string[]; runners: Runner[] };
+function extractSixliEvidence(value: string): string[] {
+  const normalized = value
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&#39;|&apos;|&rsquo;|&#x27;|&#x2019;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+  return [...normalized.matchAll(/.{0,110}(?:6\s*['’`´]?\s*l[ıi]|altıl[ıi]).{0,180}/giu)]
+    .map(match => match[0].trim())
+    .filter(Boolean)
+    .slice(0, 4);
+}
+
+async function inferSixliStartsWithGemini(env: Env, date: string, venue: string, input: Race[]): Promise<Race[]> {
+  if (!env.GEMINI_API_KEY || input.length < 6) return input;
+  const races = [...input].sort((a, b) => a.number - b.number);
+  const evidence = races.flatMap(race => (race.sixliEvidence || []).map(text => ({
+    raceNumber: race.number,
+    parsedPoolNumber: race.sixliNumber ?? null,
+    officialText: text,
+  })));
+  if (!evidence.length) return races;
+
+  const prompt = [
+    "You interpret an official Turkish Jockey Club (TJK) daily race programme.",
+    "Identify only officially published 1st and 2nd six-horse betting pool start races.",
+    "Use the quoted official programme evidence, not assumptions about country, venue, race count, or typical schedules.",
+    "A pool starts at the race explicitly associated with its TJK marker. A complete pool must contain that race and the next five consecutive numbered races, each with at least one listed runner.",
+    "If the evidence says '1. 6'lı Ganyan' or 'Birinci 6'lı', classify it as pool 1. If it says '2. 6'lı Ganyan' or 'İkinci 6'lı', classify it as pool 2.",
+    "If the programme repeats the unnumbered phrase '6'lı Ganyan bu koşudan başlar', classify the first occurrence as pool 1 and the second distinct race occurrence as pool 2.",
+    "Never create a pool from race count alone. If the evidence does not establish a pool, omit it.",
+    "Return only JSON in this shape: {\"starts\":[{\"sixliNumber\":1,\"startRace\":2,\"evidence\":\"short exact quote from officialText\"}]}",
+    JSON.stringify({
+      date, venue,
+      officialRaceCards: races.map(race => ({
+        raceNumber: race.number, title: race.title, time: race.time,
+        runnerCount: race.runners.length,
+      })),
+      officialPoolEvidence: evidence,
+    }),
+  ].join("\n\n");
+  try {
+    const model = getGeminiModel(env);
+    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
+      encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 1200 },
+      }),
+      signal: AbortSignal.timeout(18000),
+    });
+    if (!response.ok) return races;
+    const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] } };
+    const content = payload.candidates?.[0]?.content?.parts?.map(part => part.text || "").join("") || "";
+    const parsed = JSON.parse(content) as { starts?: { sixliNumber?: number; startRace?: number; evidence?: string }[] };
+    if (!Array.isArray(parsed.starts)) return races;
+
+    const result = races.map(race => ({ ...race, sixliEvidence: [...(race.sixliEvidence || [])] }));
+    const used = new Set<number>();
+    for (const start of parsed.starts) {
+      const poolNumber = Number(start.sixliNumber);
+      const raceNumber = Number(start.startRace);
+      if (![1, 2].includes(poolNumber) || !Number.isInteger(raceNumber)) continue;
+      const index = result.findIndex(race => race.number === raceNumber);
+      if (index < 0 || index + 6 > result.length || used.has(poolNumber)) continue;
+      const pool = result.slice(index, index + 6);
+      if (pool.some((race, offset) => race.number !== raceNumber + offset || race.runners.length === 0)) continue;
+      const hasEvidence = (result[index].sixliEvidence || []).some(text =>
+        !start.evidence || text.toLocaleLowerCase("tr-TR").includes(String(start.evidence).toLocaleLowerCase("tr-TR")) ||
+        String(start.evidence).toLocaleLowerCase("tr-TR").includes(text.toLocaleLowerCase("tr-TR")));
+      if (!hasEvidence) continue;
+      // Explicit TJK numbering wins; Gemini only fills or disambiguates parsed markers.
+      if (result[index].sixliNumber && result[index].sixliNumber !== poolNumber) continue;
+      result[index].sixliNumber = poolNumber;
+      result[index].sixliStart = true;
+      used.add(poolNumber);
+    }
+    return normalizeSixliPoolNumbers(result);
+  } catch {
+    // Keep deterministic TJK parsing available if Gemini is unavailable.
+    return races;
+  }
+}
+
 function getSixliNumber(value: string): number | null {
   // TJK HTML and PDF layouts do not always keep "Bu koşudan başlar"
   // on the same line as the sixli label. Normalize markup/entities and
@@ -338,6 +426,7 @@ function parseRaceProgramLegacy(html: string): Race[] {
     // Only inspect the area after this race's table. The preceding window
     // may contain the previous sixli's marker and falsely label this race.
     const sixliNumber = getSixliNumber(afterTableText);
+    const sixliEvidence = extractSixliEvidence(afterTableText);
     const sixliStart = sixliNumber !== null;
 
     const rows = [...table.html.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
@@ -403,11 +492,12 @@ function parseRaceProgramLegacy(html: string): Race[] {
       existing.runners.push(...runners.filter(r => !known.has(r.number)));
       existing.sixliStart ||= sixliStart;
       existing.sixliNumber ??= sixliNumber;
+      existing.sixliEvidence = [...new Set([...(existing.sixliEvidence || []), ...sixliEvidence])];
     } else {
       races.push({
         number: raceNumber,
         title: "Koşu " + raceNumber,
-        time: null, distance: null, surface: null, sixliStart, sixliNumber, runners,
+        time: null, distance: null, surface: null, sixliStart, sixliNumber, sixliEvidence, runners,
       });
     }
   }
@@ -485,8 +575,10 @@ function parseRaceProgram(html: string): Race[] {
     const sectionStart = previousHeading?.index ?? beforeStart;
     const sectionEnd = nextHeading?.index ?? Math.min(html.length, match.index + tableHtml.length + 5000);
     const raceSection = html.slice(sectionStart, sectionEnd);
-    const sixliNumber = getSixliNumber(decode(raceSection)) ??
+    const raceSectionText = decode(raceSection);
+    const sixliNumber = getSixliNumber(raceSectionText) ??
       getSixliNumber(config) ?? getSixliNumber(heading);
+    const sixliEvidence = extractSixliEvidence(raceSectionText);
     const sixliStart = sixliNumber !== null;
     const runners: Runner[] = [];
     const rows = [...tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)];
@@ -522,7 +614,7 @@ function parseRaceProgram(html: string): Race[] {
       time: heading.match(/\b(?:[01]?\d|2[0-3])[:.]\d{2}\b/)?.[0] ?? config.match(/\b(?:[01]?\d|2[0-3])[:.]\d{2}\b/)?.[0] ?? null,
       distance: config.match(/\b\d{3,4}\s*m\b/i)?.[0] ?? null,
       surface: /çim/i.test(config) ? "Çim" : /kum/i.test(config) ? "Kum" : null,
-      sixliStart, sixliNumber, runners
+      sixliStart, sixliNumber, sixliEvidence, runners
     });
   }
   const unique = [...new Map(races.map(r => [r.number, r])).values()].sort((a,b)=>a.number-b.number);
@@ -961,6 +1053,7 @@ export default {
           selected = [await enrichVenueProgram(selected[0])];
           try {
             races = await fetchVenueRaces(selected[0]);
+            races = await inferSixliStartsWithGemini(env, isoDate, selected[0].name, races);
             if (!races.length) {
               return json({
                 ok: false, source: "TJK", date: isoDate, venueId: selected[0].id,
@@ -1086,7 +1179,8 @@ export default {
         const scanErrors: string[] = [];
         for (const candidateVenue of candidateVenues) {
           try {
-            const parsed = await fetchVenueRaces(candidateVenue);
+            const rawParsed = await fetchVenueRaces(candidateVenue);
+            const parsed = await inferSixliStartsWithGemini(env, isoDate, candidateVenue.name, rawParsed);
             if (parsed.length < 6) { scanErrors.push(candidateVenue.name + ": TJK koşu tablosu okunamadı"); continue; }
             const startIndex = parsed.findIndex(r => r.sixliNumber === selectedSixliNumber);
             if (parsed.length < 6 || parsed.some(r => r.runners.length === 0) || startIndex < 0 || startIndex + 6 > parsed.length) {
