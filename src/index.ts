@@ -423,7 +423,8 @@ function parseRaceProgram(html: string): Race[] {
   }
   for (const match of tables) {
     const tableHtml = match.html;
-    const before = html.slice(Math.max(0, match.index - 12000), match.index);
+    const beforeStart = Math.max(0, match.index - 12000);
+    const before = html.slice(beforeStart, match.index);
     const headings = [...before.matchAll(/<h3\b[^>]*class=["'][^"']*race-no[^"']*["'][^>]*>([\s\S]*?)<\/h3>/gi)];
     const heading = headings.length ? decode(headings[headings.length - 1][1]) : "";
     const numberMatch = heading.match(/(\d{1,2})\s*\.?\s*koşu/i);
@@ -431,23 +432,18 @@ function parseRaceProgram(html: string): Race[] {
     const number = Number(numberMatch[1]);
     const configMatch = [...before.matchAll(/<h3\b[^>]*class=["'][^"']*race-config[^"']*["'][^>]*>([\s\S]*?)<\/h3>/gi)].pop();
     const config = configMatch ? decode(configMatch[1]) : "";
-    // TJK prints the "1. 6'LI GANYAN Bu koşudan başlar" label
-    // immediately AFTER the runner table. Check both sides of this table,
-    // stopping at the next race heading so another leg cannot be misassigned.
-    // TJK prints the six-leg start label immediately AFTER the runner table.
-    // Limit the search to this race, ending before the next race heading.
-    const afterTable = html.slice(match.index + tableHtml.length);
-    const nextHeadingAt = afterTable.search(/<h3\b[^>]*class=["'][^"']*race-no/i);
-    const afterTableWindow = nextHeadingAt >= 0 ? afterTable.slice(0, nextHeadingAt) : afterTable.slice(0, 5000);
-    const sixliMarker = /(?:1|2)\s*\.?\s*6\s*['’]?\s*l[ıi]\s*ganyan[\s\S]{0,180}?bu\s*koşudan\s*başlar/i;
-    // The sixli marker belongs to the race whose table immediately precedes it.
-    // Searching the preceding HTML can accidentally reuse the first sixli marker
-    // for later races, causing the second sixli to be mislabeled as the first.
-    // Some TJK mirrors place the betting row inside a nested table that is
-    // part of the race's tablesorter root; others append it after the root.
-    // Check both locations, but never scan into the next race.
-    const sixliNumber = getSixliNumber(decode(tableHtml)) ??
-      getSixliNumber(decode(afterTableWindow)) ??
+
+    // TJK places the sixli marker in different positions depending on the
+    // page layout: before the runner table, inside it, or after it. Inspect
+    // the whole current-race section, bounded by adjacent race headings.
+    // This catches the marker without borrowing a label from another race.
+    const allRaceHeadings = [...html.matchAll(/<h3\b[^>]*class=["'][^"']*race-no[^"']*["'][^>]*>[\s\S]*?<\/h3>/gi)];
+    const previousHeading = [...allRaceHeadings].reverse().find(h => h.index! < match.index);
+    const nextHeading = allRaceHeadings.find(h => h.index! > match.index);
+    const sectionStart = previousHeading?.index ?? beforeStart;
+    const sectionEnd = nextHeading?.index ?? Math.min(html.length, match.index + tableHtml.length + 5000);
+    const raceSection = html.slice(sectionStart, sectionEnd);
+    const sixliNumber = getSixliNumber(decode(raceSection)) ??
       getSixliNumber(config) ?? getSixliNumber(heading);
     const sixliStart = sixliNumber !== null;
     const runners: Runner[] = [];
