@@ -30,7 +30,7 @@ function cloneRaces(races: Race[]): Race[] {
     runners: race.runners.map(runner => ({ ...runner, raw: [...runner.raw] })) }));
 }
 function cloneVenues(venues: Venue[]): Venue[] { return venues.map(venue => ({ ...venue })); }
-function pruneHotCache<T>(cache: Map<string, { expiresAt: number; [key: string]: unknown }>) {
+function pruneHotCache<T extends { expiresAt: number }>(cache: Map<string, T>) {
   const now = Date.now();
   for (const [key, value] of cache) if (value.expiresAt <= now) cache.delete(key);
   while (cache.size > 100) cache.delete(cache.keys().next().value!);
