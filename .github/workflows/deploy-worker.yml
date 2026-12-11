@@ -63,29 +63,48 @@ jobs:
             cat /tmp/venue-audit-failed.txt
             exit 1
           fi
-          # Select a meeting that actually has a complete sixli today.
-          # Never assume Antalya (or any fixed venue) is on the daily card.
+          # If Bursa is on today's card, it is the priority regression target.
+          # The previous generic first-match selected Turfway Park (ABD), so
+          # a green run never proved that Bursa's sixli marker was parsed.
           TEST_VENUE_ID=""
           TEST_VENUE_NAME=""
-          while IFS='|' read -r VENUE_ID VENUE_NAME; do
-            [ -n "$VENUE_ID" ] || continue
-            curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/test-races.json || continue
-            if node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));if(!x.ok||!pools.length)process.exit(1);console.log("Sixli pools:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(","))'; then
-              TEST_VENUE_ID="$VENUE_ID"
-              TEST_VENUE_NAME="$VENUE_NAME"
-              break
+          BURSA_ID="$(awk -F'|' 'tolower($2)=="bursa" {print $1; exit}' /tmp/all-venue-ids.tsv)"
+          if [ -n "$BURSA_ID" ]; then
+            echo "Bursa bugün TJK programında; Bursa altılı ayrıştırması zorunlu test ediliyor."
+            curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$BURSA_ID" -o /tmp/test-races.json
+            if ! node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));console.log("Bursa:",x.raceCount,"koşu;",x.runnerCount,"at; altılı:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(",")||"YOK");if(!x.ok||!pools.length)process.exit(1)'; then
+              echo "BLOCKER: Bursa TJK programında listeli ancak geçerli altılı havuzu API tarafından üretilemedi."
+              exit 1
             fi
-          done < /tmp/all-venue-ids.tsv
-          [ -n "$TEST_VENUE_ID" ] || { echo "BLOCKER: Bugünkü TJK programında altılı havuzu doğrulanabilen hipodrom yok."; exit 1; }
+            TEST_VENUE_ID="$BURSA_ID"
+            TEST_VENUE_NAME="Bursa"
+          else
+            echo "Bursa bugün programda değil; altılı testi yerel bir hipodromda yapılacak."
+            while IFS='|' read -r VENUE_ID VENUE_NAME; do
+              [ -n "$VENUE_ID" ] || continue
+              # Do not let a foreign venue mask a domestic parsing regression.
+              if [[ "$VENUE_NAME" =~ (ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Katar|Bahreyn|Suudi Arabistan|Hong\ Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$ ]]; then
+                continue
+              fi
+              curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/test-races.json || continue
+              if node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));if(!x.ok||!pools.length)process.exit(1);console.log("Sixli pools:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(","))'; then
+                TEST_VENUE_ID="$VENUE_ID"
+                TEST_VENUE_NAME="$VENUE_NAME"
+                break
+              fi
+            done < /tmp/all-venue-ids.tsv
+          fi
+          [ -n "$TEST_VENUE_ID" ] || { echo "BLOCKER: Bugünkü TJK programında yerel ve doğrulanmış altılı havuzu olan hipodrom yok."; exit 1; }
           echo "AI/kupon test hipodromu: $TEST_VENUE_NAME ($TEST_VENUE_ID)"
           GEMINI_HTTP="$(curl --silent --show-error --max-time 30 "$BASE/api/ai-check" -o /tmp/gemini-check.json -w '%{http_code}')"
           GEMINI_HTTP="$GEMINI_HTTP" node -e 'const x=require("/tmp/gemini-check.json");if(!x.aiConnected)throw Error("Gemini bağlantısı başarısız (HTTP "+process.env.GEMINI_HTTP+"): "+JSON.stringify(x));console.log("Gemini:",x.model,"yanıt:",x.response)'
           VENUE_ID="$TEST_VENUE_ID"
+          export TEST_VENUE_NAME
           # Validate the second sixli independently when TJK publishes it.
           if node -e 'const x=require("/tmp/test-races.json");process.exit((x.sixliPools||[]).some(p=>p.sixliNumber===2)?0:1)'; then
             jq -n --arg date "$DATE" --arg venueId "$TEST_VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/coupon2-request.json
             COUPON2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/coupon2-request.json "$BASE/coupon" -o /tmp/coupon2-result.json -w '%{http_code}')"
-            COUPON2_HTTP="$COUPON2_HTTP" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("Seçilen hipodrom 2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log("Antalya 2. altılı kupon: OK");'
+            COUPON2_HTTP="$COUPON2_HTTP" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("Seçilen hipodrom 2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log(process.env.TEST_VENUE_NAME+" 2. altılı kupon: OK");'
           else
             echo "Seçilen hipodromda 2. altılı yok; sahte ikinci kupon üretilmedi."
           fi
