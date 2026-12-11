@@ -270,35 +270,50 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   DateTime raceDate = DateTime.now();
   bool _followsToday = true;
   Timer? _dayRolloverTimer;
+  DateTime? _lastProgramRefreshAt;
 
   DateTime _calendarDay(DateTime value) =>
       DateTime(value.year, value.month, value.day);
 
-  Future<void> _refreshForTodayIfNeeded() async {
+  Future<void> _refreshForTodayIfNeeded({bool force = false}) async {
     if (!_followsToday || !mounted) return;
     final today = _calendarDay(DateTime.now());
-    if (_isoDate(today) == _isoDate(raceDate)) return;
-    setState(() {
-      _saveActiveSelections();
-      raceDate = today;
-      selectedVenueId = null;
-      selectedSixliNumber = 1;
-      raceRows = <Map<String, dynamic>>[];
-      programRaces = <Map<String, dynamic>>[];
-      sixliPools = <Map<String, dynamic>>[];
-      allRaceAnalyses = <Map<String, dynamic>>[];
-      allRaceAnalysisMessage = '';
-      analyzingAllRaces = false;
-      _clearActiveSelections();
-    });
-    await _persistSavedCoupons();
+    final dayChanged = _isoDate(today) != _isoDate(raceDate);
+    if (dayChanged) {
+      setState(() {
+        _saveActiveSelections();
+        raceDate = today;
+        selectedVenueId = null;
+        selectedSixliNumber = 1;
+        raceRows = <Map<String, dynamic>>[];
+        programRaces = <Map<String, dynamic>>[];
+        sixliPools = <Map<String, dynamic>>[];
+        allRaceAnalyses = <Map<String, dynamic>>[];
+        allRaceAnalysisMessage = '';
+        analyzingAllRaces = false;
+        loadingRaces = false;
+        loadingVenues = false;
+        _clearActiveSelections();
+      });
+      _lastProgramRefreshAt = null;
+      await _persistSavedCoupons();
+      await _loadVenues();
+      return;
+    }
+
+    // Refresh the live programme every five minutes while the app is in use.
+    // Android timers pause in the background; resume forces an immediate read.
+    if (loadingVenues || loadingRaces) return;
+    final lastRefresh = _lastProgramRefreshAt;
+    if (!force && lastRefresh != null &&
+        DateTime.now().difference(lastRefresh) < const Duration(minutes: 5)) return;
     await _loadVenues();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(_refreshForTodayIfNeeded());
+      unawaited(_refreshForTodayIfNeeded(force: true));
     }
   }
 
@@ -345,8 +360,16 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Future<void> _loadVenues() async {
     final int requestId = ++_venueRequestId;
+    // A date/venue refresh invalidates any older race-card request so an old
+    // response cannot leave the new programme behind a permanent spinner.
+    ++_raceRequestId;
+    _lastProgramRefreshAt = DateTime.now();
     final String requestedDate = _isoDate(raceDate);
-    if (mounted) setState(() { loadingVenues = true; venuesMessage = 'TJK programı yükleniyor'; });
+    if (mounted) setState(() {
+      loadingVenues = true;
+      loadingRaces = false;
+      venuesMessage = 'TJK programı yükleniyor';
+    });
     try {
       final response = await http.get(
         Uri.parse('$apiBaseUrl/api/races').replace(
@@ -386,6 +409,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         selectedVenueId = null;
         raceRows = <Map<String, dynamic>>[];
         racesMessage = 'Koşu verisi alınamadı';
+        loadingRaces = false;
+        sixliPools = <Map<String, dynamic>>[];
         _clearActiveSelections();
         venuesMessage = 'TJK programı alınamadı: $error';
         loadingVenues = false;
@@ -397,7 +422,10 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final int requestId = ++_raceRequestId;
     final String requestedDate = _isoDate(raceDate);
     final venueId = selectedVenueId;
-    if (venueId == null) return;
+    if (venueId == null) {
+      if (mounted) setState(() { loadingRaces = false; });
+      return;
+    }
     if (mounted) setState(() {
       loadingRaces = true;
       racesMessage = 'Koşular yükleniyor';
@@ -774,6 +802,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         allRaceAnalyses = <Map<String, dynamic>>[];
         allRaceAnalysisMessage = '';
         analyzingAllRaces = false;
+        loadingRaces = false;
         _clearActiveSelections();
         unawaited(_persistSavedCoupons());
       });
