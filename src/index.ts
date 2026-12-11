@@ -267,12 +267,18 @@ function extractSixliEvidence(value: string): string[] {
 async function inferSixliStartsWithGemini(env: Env, date: string, venue: string, input: Race[]): Promise<Race[]> {
   if (!env.GEMINI_API_KEY || input.length < 6) return input;
   const races = [...input].sort((a, b) => a.number - b.number);
-  const evidence = races.flatMap(race => (race.sixliEvidence || []).map(text => ({
-    raceNumber: race.number,
-    parsedPoolNumber: race.sixliNumber ?? null,
-    officialText: text,
-  })));
-  if (!evidence.length) return races;
+  // A clearly parsed second pool needs no AI round-trip. Gemini is used only
+  // when the official card has marker evidence on at least two distinct races
+  // but the parser could not confidently distinguish the pool labels.
+  if (races.some(race => race.sixliNumber === 2)) return races;
+  const evidence = races.flatMap(race => (race.sixliEvidence || [])
+    .filter(text => !/\\bkarma\\b/i.test(text))
+    .map(text => ({
+      raceNumber: race.number,
+      parsedPoolNumber: race.sixliNumber ?? null,
+      officialText: text,
+    })));
+  if (!evidence.length || new Set(evidence.map(item => item.raceNumber)).size < 2) return races;
 
   const prompt = [
     "You interpret an official Turkish Jockey Club (TJK) daily race programme.",
@@ -303,7 +309,7 @@ async function inferSixliStartsWithGemini(env: Env, date: string, venue: string,
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 1200 },
       }),
-      signal: AbortSignal.timeout(18000),
+      signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) return races;
     const payload = await response.json() as { candidates?: { content?: { parts?: { text?: string }[] }[] } };
