@@ -699,9 +699,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
   }
   return validated.length ? validated : null;
 }
-async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
-  // Some official mirrors prepend a small response prefix before the PDF
-  // header. Validate the signature near the beginning instead of byte zero.
+async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
   const signatureWindow = new TextDecoder("latin1").decode(bytes.slice(0, 1024));
   if (bytes.length < 1000 || !/%PDF-[0-9.]+/.test(signatureWindow)) return [];
   try {
@@ -723,51 +721,69 @@ async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
         if (line) lines.push(line);
       }
     }
-    const races: Race[] = [];
-    let current: Race | null = null;
-    const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
-    for (const line of lines) {
-      const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i);
-      if (heading) {
-        if (current && current.runners.length) races.push(current);
-        const n = Number(heading[1]);
-        current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
-        current.sixliNumber = getSixliNumber(line);
-        current.sixliStart = current.sixliNumber !== null;
-        continue;
-      }
-      if (!current) continue;
-      const markerNumber = getSixliNumber(line);
-      if (markerNumber !== null) {
-        current.sixliNumber = markerNumber;
-        current.sixliStart = true;
-        continue;
-      }
-      const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
-      if (!row) continue;
-      const number = Number(row[1]);
-      if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
-      const words = row[2].trim().split(/\s+/);
-      let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}(?:y|yo|yr|yrs|a|age)(?:\b|$)/i.test(word)));
-      if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
-      if (boundary < 1) continue;
-      const nameParts = words.slice(0, boundary);
-      const personStart = nameParts.findIndex((word, i) => i > 0 && /^[A-ZÇĞİÖŞÜ]\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
-      const name = (personStart > 0 ? nameParts.slice(0, personStart) : nameParts).join(" ").replace(/[|·]+$/g, "").trim();
-      if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
-      const weightMatch = line.match(/\b(4[0-9]|5[0-9]|6[0-9])([,.]\d)?\b/);
-      current.runners.push({
-        number, name, jockey: null,
-        weight: weightMatch ? (weightMatch[1] + (weightMatch[2] || "")).replace(",", ".") : null,
-        draw: null, recentForm: null, handicap: null, agf: null, odds: null, raw: [line],
-      });
-    }
-    if (current && current.runners.length) races.push(current);
-    return races.filter(r => r.runners.length > 0).sort((a, b) => a.number - b.number);
+    return lines;
   } catch {
     return [];
   }
 }
+
+function parseTjkPdfLines(lines: string[]): Race[] {
+  const races: Race[] = [];
+  let current: Race | null = null;
+  const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i);
+    if (heading) {
+      if (current && current.runners.length) races.push(current);
+      const n = Number(heading[1]);
+      current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
+      const headingSixli = getSixliNumber(line);
+      if (headingSixli !== null) {
+        current.sixliNumber = headingSixli;
+        current.sixliStart = true;
+      }
+      continue;
+    }
+    if (!current) continue;
+
+    // PDF text extraction may split the sixli label over adjacent text rows.
+    // Inspect only this row and the immediately following row, never a later race.
+    const markerNumber = getSixliNumber(lines.slice(i, Math.min(lines.length, i + 2)).join(" "));
+    if (markerNumber !== null) {
+      current.sixliNumber = markerNumber;
+      current.sixliStart = true;
+      continue;
+    }
+
+    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
+    if (!row) continue;
+    const number = Number(row[1]);
+    if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
+    const words = row[2].trim().split(/\s+/);
+    let boundary = words.findIndex((word, index) => index > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}(?:y|yo|yr|yrs|a|age)(?:\b|$)/i.test(word)));
+    if (boundary < 1) boundary = words.findIndex((word, index) => index > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
+    if (boundary < 1) continue;
+    const nameParts = words.slice(0, boundary);
+    const personStart = nameParts.findIndex((word, index) => index > 0 && /^[A-ZÇĞİÖŞÜ]\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
+    const name = (personStart > 0 ? nameParts.slice(0, personStart) : nameParts).join(" ").replace(/[|·]+$/g, "").trim();
+    if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
+    const weightMatch = line.match(/\b(4[0-9]|5[0-9]|6[0-9])([,.]\d)?\b/);
+    current.runners.push({
+      number, name, jockey: null,
+      weight: weightMatch ? (weightMatch[1] + (weightMatch[2] || "")).replace(",", ".") : null,
+      draw: null, recentForm: null, handicap: null, agf: null, odds: null, raw: [line],
+    });
+  }
+  if (current && current.runners.length) races.push(current);
+  return races.filter(race => race.runners.length > 0).sort((a, b) => a.number - b.number);
+}
+
+async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
+  const lines = await extractTjkPdfLines(bytes);
+  return parseTjkPdfLines(lines);
+}
+
 async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   if (!venue.programPdfUrl) return [];
   const original = venue.programPdfUrl;
@@ -783,57 +799,9 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
       });
       if (!response.ok) continue;
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const parsedRaces = await parseTjkPdfBytes(bytes);
+      const lines = await extractTjkPdfLines(bytes);
+      const parsedRaces = parseTjkPdfLines(lines);
       if (parsedRaces.length) return parsedRaces;
-      const races: Race[] = [];
-      let current: Race | null = null;
-      const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
-      for (const line of lines) {
-        const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i);
-        if (heading) {
-          if (current && current.runners.length) races.push(current);
-          const n = Number(heading[1]);
-          current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
-          current.sixliNumber = getSixliNumber(line);
-          current.sixliStart = current.sixliNumber !== null;
-          continue;
-        }
-        if (!current) continue;
-        // In the official PDF this marker is a separate line after the runners.
-        const markerNumber = getSixliNumber(line);
-        if (markerNumber !== null) {
-          current.sixliNumber = markerNumber;
-          current.sixliStart = true;
-          continue;
-        }
-        const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
-        if (!row) continue;
-        const number = Number(row[1]);
-        if (number < 1 || number > 30 || current.runners.some(h => h.number === number)) continue;
-        const words = row[2].trim().split(/\s+/);
-        let boundary = words.findIndex((word, i) => i > 0 && (equipment.test(word.replace(/[.,]/g, "")) || /^\d{1,2}(?:y|yo|yr|yrs|a|age)(?:\b|$)/i.test(word)));
-        if (boundary < 1) boundary = words.findIndex((word, i) => i > 0 && /^\d{2}(?:[,.]\d)?$/.test(word));
-        if (boundary < 1) continue;
-        // TJK PDF satırlarında at adı, sahip/antrenör/jokey isimleri ve ekipman
-        // aynı metin satırına düşebiliyor. Baş harfli kişi adında at adını kes.
-        const nameParts = words.slice(0, boundary);
-        const personStart = nameParts.findIndex((word, i) =>
-          i > 0 && /^[A-ZÇĞİÖŞÜ]\.[A-ZÇĞİÖŞÜ][A-ZÇĞİÖŞÜ'-]*$/i.test(word));
-        const name = (personStart > 0 ? nameParts.slice(0, personStart) : nameParts)
-          .join(" ").replace(/[|·]+$/g, "").trim();
-        if (name.length < 2 || !/[A-Za-zÇĞİÖŞÜçğıöşü]/.test(name)) continue;
-        const tail = words.slice(boundary).join(" ");
-        // Yaş/ekipman numarası (1-3) kilo değildir; yalnızca makul siklet aralığı.
-        const weightMatch = line.match(/\b(4[0-9]|5[0-9]|6[0-9])([,.]\d)?\b/);
-        current.runners.push({
-          number, name, jockey: null,
-          weight: weightMatch ? (weightMatch[1] + (weightMatch[2] || "")).replace(",", ".") : null,
-          draw: null, recentForm: null, handicap: null, agf: null, odds: null, raw: [line],
-        });
-      }
-      if (current && current.runners.length) races.push(current);
-      const valid = races.filter(r => r.runners.length > 0);
-      if (valid.length) return valid.sort((a, b) => a.number - b.number);
     } catch { /* Try the next official TJK PDF variant. */ }
   }
   return [];
