@@ -272,7 +272,7 @@ async function inferSixliStartsWithGemini(env: Env, date: string, venue: string,
   // but the parser could not confidently distinguish the pool labels.
   if (races.some(race => race.sixliNumber === 2)) return races;
   const evidence = races.flatMap(race => (race.sixliEvidence || [])
-    .filter(text => !/\\bkarma\\b/i.test(text))
+    .filter(text => !/\bkarma\b/i.test(text))
     .map(text => ({
       raceNumber: race.number,
       parsedPoolNumber: race.sixliNumber ?? null,
