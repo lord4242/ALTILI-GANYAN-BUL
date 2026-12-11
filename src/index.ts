@@ -870,6 +870,13 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     }
     if (!current) continue;
 
+    // Keep the exact TJK marker text for Gemini's programme-level interpretation.
+    // The model may classify a marker, but it cannot invent one without this evidence.
+    const lineEvidence = extractSixliEvidence(lines.slice(i, Math.min(lines.length, i + 2)).join(" "));
+    if (lineEvidence.length) {
+      current.sixliEvidence = [...new Set([...(current.sixliEvidence || []), ...lineEvidence])];
+    }
+
     // PDF text extraction may split the sixli label over adjacent text rows.
     // Inspect only this row and the immediately following row, never a later race.
     const markerOnLine = getSixliNumber(line);
