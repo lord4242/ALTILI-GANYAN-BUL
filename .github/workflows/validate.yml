@@ -1,0 +1,42 @@
+name: Validate Worker
+on:
+  push:
+    branches-ignore:
+      - main
+      - archive/**
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: TypeScript and Worker bundle validation
+        run: npx wrangler deploy --dry-run --config wrangler.jsonc
+      - name: Verify critical data-integrity guards
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const source = fs.readFileSync('src/index.ts', 'utf8');
+          const required = [
+            'NO_VALID_SIXLI_PROGRAM',
+            'inferSixliStartsWithGemini',
+            'completeSixliCount',
+            'AbortSignal.timeout',
+            'HOT_CACHE_TTL_MS',
+            'inFlightRaceFetches',
+            'body.sixliNumber !== 1 && body.sixliNumber !== 2',
+          ];
+          const missing = required.filter(token => !source.includes(token));
+          if (missing.length) throw new Error('Critical guards missing: ' + missing.join(', '));
+          console.log('Critical programme-integrity guards: OK');
+          NODE
