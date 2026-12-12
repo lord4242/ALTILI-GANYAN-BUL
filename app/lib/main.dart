@@ -792,6 +792,12 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final DateTime now = DateTime.now();
     final DateTime? picked = await showDatePicker(
       context: context,
+      // Force Turkish independently of the Android system language.
+      locale: const Locale('tr', 'TR'),
+      helpText: 'YARIŞ TARİHİNİ SEÇ',
+      cancelText: 'İPTAL',
+      confirmText: 'TAMAM',
+      context: context,
       initialDate: raceDate,
       firstDate: now.subtract(const Duration(days: 30)),
       lastDate: now.add(const Duration(days: 365)),
