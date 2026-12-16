@@ -1,4 +1,5 @@
 import { extractTextItems } from "unpdf";
+import PRIVACY_POLICY_HTML from "./privacy-policy";
 export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
 
 function getGeminiModel(env: Env): string {
@@ -1034,6 +1035,17 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
+
+    if (path === "/privacy-policy" || path === "/privacy-policy.html") {
+      if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
+      return new Response(PRIVACY_POLICY_HTML, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "public, max-age=300",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
 
     if (path === "/health") return request.method === "GET"
       ? json({ ok: true, service: "altili-ganyan-bul", status: "healthy", timestamp: new Date().toISOString() })
