@@ -1123,6 +1123,9 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   return [];
 }
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
+  // A verified first-party daily CDN PDF is more reliable than the optional
+  // PDF link embedded in TJK's city HTML page. Never overwrite that URL.
+  if (venue.programPdfUrl) return venue;
   try {
     const response = await fetch(venue.url, {
       headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
