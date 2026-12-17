@@ -1,4 +1,4 @@
-import { extractText, extractTextItems } from "unpdf";
+import { extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
 export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
 
@@ -1123,6 +1123,8 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
 function parseTjkPdfLines(lines: string[]): Race[] {
   const races: Race[] = [];
   let current: Race | null = null;
+  let pendingSixliNumber: number | null = null;
+  let pendingSixliEvidence: string[] = [];
   const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -1130,7 +1132,16 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     if (heading) {
       if (current && current.runners.length) races.push(current);
       const n = Number(heading[1]);
-      current = { number: n, title: "Koşu " + n, time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null, distance: null, surface: null, sixliStart: false, sixliNumber: null, runners: [] };
+      current = {
+        number: n, title: "Koşu " + n,
+        time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null,
+        distance: null, surface: null,
+        sixliStart: pendingSixliNumber !== null,
+        sixliNumber: pendingSixliNumber,
+        sixliEvidence: [...pendingSixliEvidence], runners: [],
+      };
+      pendingSixliNumber = null;
+      pendingSixliEvidence = [];
       const headingSixli = getSixliNumber(line);
       if (headingSixli !== null) {
         current.sixliNumber = headingSixli;
@@ -1138,7 +1149,18 @@ function parseTjkPdfLines(lines: string[]): Race[] {
       }
       continue;
     }
-    if (!current) continue;
+    // On TJK's full PDF, the "6'lı Ganyan bu koşudan başlar" banner is
+    // sometimes emitted between race tables, before the next race heading.
+    // Preserve that official marker and attach it to the next race card.
+    if (!current) {
+      const markerWindow = lines.slice(i, Math.min(lines.length, i + 5)).join(" ");
+      const marker = getSixliNumber(markerWindow);
+      if (marker !== null) {
+        pendingSixliNumber = marker;
+        pendingSixliEvidence = [...new Set([...pendingSixliEvidence, ...extractSixliEvidence(markerWindow)])];
+      }
+      continue;
+    }
 
     // Keep the exact TJK marker text for Gemini's programme-level interpretation.
     // The model may classify a marker, but it cannot invent one without this evidence.
@@ -1183,22 +1205,9 @@ function parseTjkPdfLines(lines: string[]): Race[] {
 }
 
 async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
-  const positionedLines = await extractTjkPdfLines(bytes);
-  const positionedRaces = parseTjkPdfLines(positionedLines);
-  // Some official TJK PDFs position bold horse-name cells and regular columns
-  // on separate baselines. Coordinate grouping can then recover only part of
-  // the meeting. Retry with PDF.js' native line-preserving text extraction,
-  // which keeps the table row text in reading order across every page.
-  if (positionedRaces.length >= 6) return positionedRaces;
-  try {
-    const extracted = await extractText(bytes, { mergePages: false });
-    const pages = Array.isArray(extracted.text) ? extracted.text : [extracted.text];
-    const plainLines = pages.flatMap(page => page.split(/\r?\n/))
-      .map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
-    const plainRaces = parseTjkPdfLines(plainLines);
-    if (plainRaces.length > positionedRaces.length) return plainRaces;
-  } catch { /* Keep the positioned-text result as the safe fallback. */ }
-  return positionedRaces;
+  // Keep one PDF.js pass per document: Workers have a strict CPU budget and
+  // running a second full extraction pass can terminate the request (1102).
+  return parseTjkPdfLines(await extractTjkPdfLines(bytes));
 }
 
 async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
