@@ -33,7 +33,7 @@ jobs:
           BASE="https://altili-ganyan-bul.iselbisecim.workers.dev"
           DATE="$(TZ=Europe/Istanbul date +%F)"
           curl --fail --silent --show-error --max-time 20 "$BASE/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.ok)process.exit(1);console.log("Worker health: OK")})'
-          curl --fail --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE&sixliOnly=1" -o /tmp/verified-venues.json
+          if ! curl --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE&sixliOnly=1" -o /tmp/verified-venues.json; then echo "TJK VENUE API ERROR:"; cat /tmp/verified-venues.json; exit 1; fi
           node -e 'const x=require("/tmp/verified-venues.json");if(!x.ok||!x.venueCount)throw Error("Doğrulanmış altılı hipodrom listesi boş: "+JSON.stringify(x).slice(0,1500));if(x.venues.some(v=>v.hasSixliProgram!==true))throw Error("Altılısı doğrulanmamış hipodrom filtreye sızdı");console.log("Doğrulanmış altılı hipodrom:",x.venueCount);'
           node -e 'const x=require("/tmp/verified-venues.json");require("fs").writeFileSync("/tmp/venue-ids.txt",x.venues.map(v=>v.id).join("\n"))'
           # Match the Android app: test the current Europe/Istanbul programme date, not tomorrow before TJK publishes it.
