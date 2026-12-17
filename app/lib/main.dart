@@ -442,7 +442,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     try {
       final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
         queryParameters: <String, String>{'date': requestedDate, 'venueId': venueId},
-      )).timeout(const Duration(seconds: 120));
+      )).timeout(const Duration(seconds: 180));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
@@ -532,7 +532,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           'venueId': requestedVenueId,
           'scenario': 'balanced',
         }),
-      ).timeout(const Duration(seconds: 90));
+      ).timeout(const Duration(seconds: 300));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Bütün koşular analiz edilemedi.');
@@ -893,7 +893,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           if (couponReady)
             'previousCoupon': selections.map((leg) => leg.toList()..sort()).toList(),
         }),
-      ).timeout(const Duration(seconds: 35));
+      ).timeout(const Duration(seconds: 240));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'Gerçek yarış verisi çözümlenemedi.');
