@@ -1002,7 +1002,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
   }
   if (!response?.ok && /HTTP 503|HTTP 429|HTTP 502|HTTP 504/.test(lastFailure) && model !== "gemini-2.5-flash") {
-    const fallbackModel = "gemini-2.5-flash";
+    const fallbackModel = "gemini-3.8-flash";
     const fallbackEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(fallbackModel) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
     const fallbackResponse = await fetch(fallbackEndpoint, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: payload,
