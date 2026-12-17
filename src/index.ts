@@ -235,7 +235,13 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
 }
 
 async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
-  const [year, month, day] = date.split("-");
+  // getTjkVenuesUncached receives TJK's dd/MM/yyyy date, not the API's ISO date.
+  // Accept both forms because this helper may also be called independently.
+  const isoMatch = /^(\\d{4})-(\\d{2})-(\\d{2})$/.exec(date);
+  const tjkMatch = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/.exec(date);
+  const year = isoMatch?.[1] ?? tjkMatch?.[3];
+  const month = isoMatch?.[2] ?? tjkMatch?.[2];
+  const day = isoMatch?.[3] ?? tjkMatch?.[1];
   if (!year || !month || !day) return [];
   const compactDate = year + "-" + month + "-" + day;
   const compactResmiDate = year + month + day;
