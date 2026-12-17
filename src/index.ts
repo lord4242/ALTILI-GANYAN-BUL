@@ -1077,24 +1077,42 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
     const { items } = await extractTextItems(bytes);
     const lines: string[] = [];
     for (const page of items) {
-      const groups: { y: number; parts: { x: number; text: string }[] }[] = [];
-      for (const item of page) {
-        const value = String(item.str || "").trim();
-        if (!value) continue;
-        // PDF table cells can have slightly different baselines (bold horse
-        // names, superscript ages and regular-weight columns). A 2pt window
-        // split one logical runner row into fragments and discarded most of
-        // the later races. Merge only nearby baselines; separate horse rows
-        // are spaced farther apart in the official TJK programme PDFs.
-        let group = groups.find(g => Math.abs(g.y - item.y) < 4.5);
-        if (!group) { group = { y: item.y, parts: [] }; groups.push(group); }
-        group.parts.push({ x: item.x, text: value });
+      // TJK's full daily programme PDF uses two independent vertical columns.
+      // Sorting the whole page by Y first interleaves both race cards, attaching
+      // a sixli marker from the right column to a race in the left column.
+      // Detect the widest horizontal gutter and parse each column separately.
+      const byX = [...page].sort((a, b) => a.x - b.x);
+      let splitAt: number | null = null;
+      let widestGap = 0;
+      for (let i = 0; i < byX.length - 1; i++) {
+        const gap = byX[i + 1].x - (byX[i].x + Math.max(0, byX[i].width || 0));
+        if (gap > widestGap && gap >= 55) {
+          const leftCount = i + 1;
+          const rightCount = byX.length - leftCount;
+          if (leftCount >= 20 && rightCount >= 20) {
+            widestGap = gap;
+            splitAt = (byX[i].x + Math.max(0, byX[i].width || 0) + byX[i + 1].x) / 2;
+          }
+        }
       }
-      groups.sort((a, b) => b.y - a.y);
-      for (const group of groups) {
-        group.parts.sort((a, b) => a.x - b.x);
-        const line = group.parts.map(p => p.text).join(" ").replace(/\s+/g, " ").trim();
-        if (line) lines.push(line);
+      const columns = splitAt === null
+        ? [page]
+        : [page.filter(item => item.x < splitAt), page.filter(item => item.x >= splitAt)];
+      for (const column of columns) {
+        const groups: { y: number; parts: { x: number; text: string }[] }[] = [];
+        for (const item of column) {
+          const value = String(item.str || "").trim();
+          if (!value) continue;
+          let group = groups.find(g => Math.abs(g.y - item.y) < 4.5);
+          if (!group) { group = { y: item.y, parts: [] }; groups.push(group); }
+          group.parts.push({ x: item.x, text: value });
+        }
+        groups.sort((a, b) => b.y - a.y);
+        for (const group of groups) {
+          group.parts.sort((a, b) => a.x - b.x);
+          const line = group.parts.map(p => p.text).join(" ").replace(/\\s+/g, " ").trim();
+          if (line) lines.push(line);
+        }
       }
     }
     return lines;
@@ -1102,7 +1120,6 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
     return [];
   }
 }
-
 function parseTjkPdfLines(lines: string[]): Race[] {
   const races: Race[] = [];
   let current: Race | null = null;
