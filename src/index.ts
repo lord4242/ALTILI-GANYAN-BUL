@@ -1222,10 +1222,18 @@ export default {
         const sixliOnly = url.searchParams.get("sixliOnly") === "1";
         // The mobile venue picker must show only meetings with a fully
         // validated six-leg programme, not every TJK-listed meeting.
-        const eligibleVenues = !requestedId && sixliOnly
-          ? (await Promise.all(venues.map(venue => getVenueRaceStatus(venue))))
-              .filter(venue => venue.hasSixliProgram)
-          : venues;
+        let eligibleVenues = venues;
+        if (!requestedId && sixliOnly) {
+          // Do not parse every meeting PDF concurrently: TJK cards are large and
+          // ten parallel PDF parses can exceed Cloudflare Workers' memory limit
+          // (Error 1102). Process one meeting at a time and retain only verified
+          // sixli programmes for the picker.
+          eligibleVenues = [];
+          for (const venue of venues) {
+            const status = await getVenueRaceStatus(venue);
+            if (status.hasSixliProgram) eligibleVenues.push(status);
+          }
+        }
         let selected = requestedId ? venues.filter(v => v.id === requestedId) : eligibleVenues;
         if (!requestedId) {
           // Return the official venue list immediately. Scanning every meeting
