@@ -191,7 +191,8 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
 
 async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null;
-  upcomingRaceCount: number; hasSixliProgram: boolean;
+  upcomingRaceCount: number; hasSixliProgram: boolean; raceCount: number;
+  runnerCount: number; dataError?: string;
 }> {
   try {
     const enriched = await enrichVenueProgram(venue);
@@ -211,10 +212,18 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       nextRaceTime: upcoming[0]?.race.time ?? null,
       upcomingRaceCount: upcoming.length,
       hasSixliProgram: completeSixliCount(races) > 0,
+      raceCount: races.length,
+      runnerCount: races.reduce((total, race) => total + race.runners.length, 0),
+      ...(races.length ? {} : { dataError: "TJK yanıtı alındı ancak koşu/at tablosu ayrıştırılamadı." }),
     };
-  } catch {
-    // Missing times are unknown, never assume a meeting has finished.
-    return { ...venue, hasUpcomingRaces: false, hasPastRaces: false, nextRaceTime: null, upcomingRaceCount: 0, hasSixliProgram: false };
+  } catch (error) {
+    // Preserve the upstream/parser failure so the venue picker cannot silently
+    // turn a data outage into an apparently successful empty programme.
+    return {
+      ...venue, hasUpcomingRaces: false, hasPastRaces: false, nextRaceTime: null,
+      upcomingRaceCount: 0, hasSixliProgram: false, raceCount: 0, runnerCount: 0,
+      dataError: error instanceof Error ? error.message.slice(0, 700) : String(error).slice(0, 700),
+    };
   }
 }
 
@@ -1301,9 +1310,22 @@ export default {
           // (Error 1102). Process one meeting at a time and retain only verified
           // sixli programmes for the picker.
           eligibleVenues = [];
+          const venueDiagnostics: Array<Record<string, unknown>> = [];
           for (const venue of venues) {
             const status = await getVenueRaceStatus(venue);
             if (status.hasSixliProgram) eligibleVenues.push(status);
+            venueDiagnostics.push({
+              venue: venue.name, venueId: venue.id, raceCount: status.raceCount,
+              runnerCount: status.runnerCount, hasSixliProgram: status.hasSixliProgram,
+              pdfUrl: status.programPdfUrl ?? null, dataError: status.dataError ?? null,
+            });
+          }
+          if (!eligibleVenues.length) {
+            return json({
+              ok: false, source: "TJK", date: isoDate, error: "TJK_PROGRAM_PARSE_FAILED",
+              message: "TJK hipodromları bulundu ancak hiçbirinin koşu/at/altılı verisi doğrulanamadı.",
+              venueCount: venues.length, diagnostics: venueDiagnostics,
+            }, 503);
           }
         }
         let selected = requestedId ? venues.filter(v => v.id === requestedId) : eligibleVenues;
