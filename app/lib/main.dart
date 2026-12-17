@@ -386,7 +386,14 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       ).timeout(const Duration(seconds: 180)); // Worker/TJK PDF akışı 35 saniyeyi aşabilir.
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'TJK programı alınamadı.');
+        final String userMessage = data['message']?.toString() ?? 'TJK programı alınamadı.';
+        final dynamic diagnosticData = data['diagnostics'];
+        final String diagnosticText = diagnosticData is Map
+            ? const JsonEncoder.withIndent('  ').convert(diagnosticData)
+            : '';
+        throw Exception(diagnosticText.isEmpty
+            ? userMessage
+            : '$userMessage\\nTEKNİK TEŞHİS:\\n$diagnosticText');
       }
       final List<dynamic> rows = data['venues'] as List<dynamic>? ?? <dynamic>[];
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
