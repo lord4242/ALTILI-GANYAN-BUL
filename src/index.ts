@@ -270,17 +270,23 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
           signal: AbortSignal.timeout(12000),
         });
         const contentType = response.headers.get("content-type") || "";
-        const contentLength = Number(response.headers.get("content-length") || "0");
-        const available = response.status === 200 &&
-          (/application\/pdf|application\/octet-stream/i.test(contentType) || contentLength > 10000);
-        try { await response.body?.cancel(); } catch { /* Headers are enough for discovery. */ }
-        if (available) return {
-          name,
-          id: "TJK-CDN-" + fileDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
-          url: pdfUrl,
-          programPdfUrl: pdfUrl,
-        } satisfies Venue;
-        probeErrors.push(name + " " + response.status + " " + contentType + " " + pdfUrl);
+        if (response.status === 200) {
+          // Verify the actual PDF bytes; CDN MIME and length headers are not reliable.
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          const signature = new TextDecoder("latin1").decode(bytes.slice(0, 1024));
+          if (bytes.length > 1000 && /%PDF-[0-9.]+/.test(signature)) {
+            return {
+              name,
+              id: "TJK-CDN-" + fileDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
+              url: pdfUrl,
+              programPdfUrl: pdfUrl,
+            } satisfies Venue;
+          }
+          probeErrors.push(name + " HTTP 200 but not PDF (" + bytes.length + " bytes; " + contentType + ") " + pdfUrl);
+          continue;
+        }
+        try { await response.body?.cancel(); } catch { /* Ignore response cleanup errors. */ }
+        probeErrors.push(name + " HTTP " + response.status + " " + contentType + " " + pdfUrl);
       } catch (error) {
         probeErrors.push(name + " " + (error instanceof Error ? error.name + ": " + error.message : String(error)));
       }
