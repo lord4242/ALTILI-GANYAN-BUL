@@ -234,6 +234,44 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   }
 }
 
+async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
+  const [year, month, day] = date.split("-");
+  if (!year || !month || !day) return [];
+  const compactDate = year + month + day;
+  // Official TJK CDN publishes per-hypodrome PDFs independently of the
+  // rate-limited tjk.org HTML programme page.
+  const domesticTracks = [
+    "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
+    "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
+  ];
+  const found = await Promise.all(domesticTracks.map(async name => {
+    const pdfUrl = "https://medya-cdn.tjk.org/resmiprogram/" + year + "/" +
+      compactDate + "-resmi-program-" + encodeURIComponent(name) + ".pdf";
+    try {
+      const response = await fetch(pdfUrl, {
+        headers: {
+          Accept: "application/pdf",
+          Range: "bytes=0-0",
+          "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      const contentType = response.headers.get("content-type") || "";
+      const available = response.ok && /application\/pdf|application\/octet-stream/i.test(contentType);
+      try { await response.body?.cancel(); } catch { /* Headers are enough for discovery. */ }
+      return available ? {
+        name,
+        id: "TJK-CDN-" + compactDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
+        url: pdfUrl,
+        programPdfUrl: pdfUrl,
+      } satisfies Venue : null;
+    } catch {
+      return null;
+    }
+  }));
+  return found.filter((venue): venue is Venue => venue !== null);
+}
+
 async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   // Fetch TJK's first-party daily programme mirrors concurrently. The old
   // sequential 3 x 12s fallback exceeded the mobile app's initial request
@@ -291,7 +329,11 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   // Merge every official TJK mirror. Choosing only the first non-empty
   // page can hide foreign and late-night meetings present on other mirrors.
   const htmlPages = candidates.filter(candidate => candidate.length > 1000);
-  if (!htmlPages.length) throw new Error("TJK günlük yarış programı kaynaklarına iki denemede ulaşılamadı. Kaynak teşhisi: " + diagnostics.join(" | "));
+  if (!htmlPages.length) {
+    const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
+    if (cdnVenues.length) return cdnVenues;
+    throw new Error("TJK ana sayfaları ve resmî CDN program PDF'leri alınamadı. Kaynak teşhisi: " + diagnostics.join(" | "));
+  }
 
   const found = new Map<string, Venue>();
   // Match all TJK city links, including overseas venues and alternate mirrors. Overseas meeting hrefs are not guaranteed
