@@ -1,4 +1,4 @@
-import { extractTextItems } from "unpdf";
+import { extractText, extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
 export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
 
@@ -1160,8 +1160,22 @@ function parseTjkPdfLines(lines: string[]): Race[] {
 }
 
 async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
-  const lines = await extractTjkPdfLines(bytes);
-  return parseTjkPdfLines(lines);
+  const positionedLines = await extractTjkPdfLines(bytes);
+  const positionedRaces = parseTjkPdfLines(positionedLines);
+  // Some official TJK PDFs position bold horse-name cells and regular columns
+  // on separate baselines. Coordinate grouping can then recover only part of
+  // the meeting. Retry with PDF.js' native line-preserving text extraction,
+  // which keeps the table row text in reading order across every page.
+  if (positionedRaces.length >= 6) return positionedRaces;
+  try {
+    const extracted = await extractText(bytes, { mergePages: false });
+    const pages = Array.isArray(extracted.text) ? extracted.text : [extracted.text];
+    const plainLines = pages.flatMap(page => page.split(/\r?\n/))
+      .map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
+    const plainRaces = parseTjkPdfLines(plainLines);
+    if (plainRaces.length > positionedRaces.length) return plainRaces;
+  } catch { /* Keep the positioned-text result as the safe fallback. */ }
+  return positionedRaces;
 }
 
 async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
