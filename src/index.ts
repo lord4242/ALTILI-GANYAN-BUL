@@ -388,7 +388,7 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
           "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
           "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
         ]);
-        const [dateYear, dateMonth, dateDay] = tjkDate.split("/");
+        const [dateDay, dateMonth, dateYear] = tjkDate.split("/");
         const directPdfUrl = domesticTrackNames.has(name) && dateYear && dateMonth && dateDay
           ? "https://medya-cdn.tjk.org/resmiprogram/" + dateYear + "/" +
             dateYear + dateMonth + dateDay + "-resmi-program-" + encodeURIComponent(name) + ".pdf"
