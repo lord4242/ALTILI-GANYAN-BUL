@@ -149,7 +149,8 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
       const response = await fetch(venue.url, {
         headers,
         signal: AbortSignal.timeout(12000),
-        cf: { cacheTtl: 30, cacheEverything: true },
+        // Always fetch the selected date's live TJK page; do not reuse an edge-cached
+        // daily programme when meetings or overseas links have changed.
       });
       lastHttpStatus = response.status;
       if (!response.ok) continue;
@@ -353,7 +354,7 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
         },
         // TJK sometimes takes longer than seven seconds to answer from edge locations.
         signal: AbortSignal.timeout(15000),
-        cf: { cacheTtl: 30, cacheEverything: true },
+        // Bypass the previous forced edge cache so runner data is fetched afresh from TJK.
       });
       if (!response.ok) {
         diagnostics.push(`attempt ${attempt}: HTTP ${response.status} ${new URL(page).pathname}`);
@@ -394,7 +395,9 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
       const href = match[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
       try {
         const target = new URL(href, "https://www.tjk.org");
-        if (!/\/Info\/Sehir\//i.test(target.pathname)) continue;
+        // TJK mirrors do not always expose the venue route under /Info/Sehir/.
+        // Treat the first-party SehirId query parameter as the stable identifier
+        // and accept it regardless of the path casing/route used by that mirror.
         const id = target.searchParams.get("SehirId")?.trim();
         const name = target.searchParams.get("SehirAdi")?.trim() || cleanCell(match[2]).trim();
         if (!name || !id) continue;
