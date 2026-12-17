@@ -383,7 +383,16 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
     }
   }
   if (found.size === 0) {
-    throw new Error("TJK günlük sayfasında bu tarih için yarış merkezi bağlantısı bulunamadı.");
+    // TJK HTML may return a cached shell or an unrecognized page without
+    // meeting links. In that case use the official daily PDF archive too.
+    try {
+      const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
+      if (cdnVenues.length) return cdnVenues;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      diagnostics.push("CDN fallback: " + detail.slice(0, 1800));
+    }
+    throw new Error("TJK günlük sayfasında yarış merkezi bağlantısı bulunamadı; resmî PDF yedeği de başarısız. Kaynak teşhisi: " + diagnostics.join(" | "));
   }
   return [...found.values()];
 }
