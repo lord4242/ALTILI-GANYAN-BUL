@@ -1217,6 +1217,7 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
     original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
     original,
   ].filter((value, index, all) => all.indexOf(value) === index);
+  const parsedVariants: Race[][] = [];
   for (const pdfUrl of candidates) {
     try {
       const response = await fetch(pdfUrl, {
@@ -1225,12 +1226,35 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
       });
       if (!response.ok) continue;
       const bytes = new Uint8Array(await response.arrayBuffer());
-      const lines = await extractTjkPdfLines(bytes);
-      const parsedRaces = parseTjkPdfLines(lines);
-      if (parsedRaces.length) return parsedRaces;
+      const parsed = parseTjkPdfLines(await extractTjkPdfLines(bytes));
+      if (parsed.length) parsedVariants.push(parsed);
     } catch { /* Try the next official TJK PDF variant. */ }
   }
-  return [];
+  // TJK's compact and full programme PDFs are complementary: the compact
+  // copy can contain race headings/cards omitted by the two-column full PDF.
+  // Merge only source-parsed runners; never synthesize a race or a horse.
+  const merged = new Map<number, Race>();
+  for (const variant of parsedVariants) {
+    for (const race of variant) {
+      const existing = merged.get(race.number);
+      if (!existing) {
+        merged.set(race.number, { ...race, runners: [...race.runners], sixliEvidence: [...(race.sixliEvidence || [])] });
+        continue;
+      }
+      const runnerMap = new Map(existing.runners.map(runner => [runner.number, runner]));
+      for (const runner of race.runners) {
+        const previous = runnerMap.get(runner.number);
+        if (!previous || runner.raw.join(" ").length > previous.raw.join(" ").length) runnerMap.set(runner.number, runner);
+      }
+      existing.runners = [...runnerMap.values()].sort((a, b) => a.number - b.number);
+      existing.sixliEvidence = [...new Set([...(existing.sixliEvidence || []), ...(race.sixliEvidence || [])])];
+      if (existing.sixliNumber == null && race.sixliNumber != null) {
+        existing.sixliNumber = race.sixliNumber;
+        existing.sixliStart = true;
+      }
+    }
+  }
+  return [...merged.values()].sort((a, b) => a.number - b.number);
 }
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   // Prefer a PDF linked by the selected TJK city page.
