@@ -217,20 +217,36 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   }
 }
 
+function normalizeTjkDateInput(value: string): string | null {
+  // API handlers naturally work with TJK's dd/MM/yyyy format, while the
+  // daily-page URL builder below needs canonical yyyy-MM-dd input.
+  const iso = /^\\d{4}-\\d{2}-\\d{2}$/.test(value)
+    ? value
+    : (() => {
+        const match = /^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/.exec(value);
+        return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
+      })();
+  return iso && dateToTjk(iso) ? iso : null;
+}
+
 async function getTjkVenues(date: string): Promise<Venue[]> {
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
+  // Use one canonical key so ISO and TJK-formatted calls share the same cache
+  // entry and the daily-page query never becomes undefined/undefined/undefined.
   pruneHotCache(hotVenueCache);
-  const cached = hotVenueCache.get(date);
+  const cached = hotVenueCache.get(isoDate);
   if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
-  const pending = inFlightVenueFetches.get(date);
+  const pending = inFlightVenueFetches.get(isoDate);
   if (pending) return cloneVenues(await pending);
-  const operation = getTjkVenuesUncached(date);
-  inFlightVenueFetches.set(date, operation);
+  const operation = getTjkVenuesUncached(isoDate);
+  inFlightVenueFetches.set(isoDate, operation);
   try {
     const venues = await operation;
-    if (venues.length) hotVenueCache.set(date, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, venues: cloneVenues(venues) });
+    if (venues.length) hotVenueCache.set(isoDate, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, venues: cloneVenues(venues) });
     return cloneVenues(venues);
   } finally {
-    inFlightVenueFetches.delete(date);
+    inFlightVenueFetches.delete(isoDate);
   }
 }
 
