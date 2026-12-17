@@ -1327,10 +1327,67 @@ export default {
             races = await fetchVenueRaces(selected[0]);
             races = await inferSixliStartsWithGemini(env, isoDate, selected[0].name, races);
             if (!races.length) {
+              let diagnostics: Record<string, unknown> = {
+                requestedUrl: selected[0].url,
+                finalUrl: null,
+                status: null,
+                redirected: null,
+                contentType: null,
+                htmlLength: 0,
+                raceBlocksFound: 0,
+                horseRowsFound: 0,
+                foreignTracksFound: venues.filter(v => !isDomesticVenue(v.name)).length,
+                htmlSnippet: "",
+                pdfUrl: selected[0].programPdfUrl ?? null,
+                pdfStatus: null,
+                pdfContentType: null,
+                startsWithPdfHeader: false,
+              };
+              // One bounded diagnostic fetch: expose response metadata and a
+              // short sanitized excerpt, never cookies, auth headers or full HTML.
+              try {
+                const probe = await fetch(selected[0].url, {
+                  headers: {
+                    Accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8",
+                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+                    "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
+                    Referer: "https://www.tjk.org/",
+                    "Cache-Control": "no-cache",
+                  },
+                  signal: AbortSignal.timeout(10000),
+                });
+                diagnostics.finalUrl = probe.url;
+                diagnostics.status = probe.status;
+                diagnostics.redirected = probe.redirected;
+                diagnostics.contentType = probe.headers.get("content-type") || "";
+                if (/pdf/i.test(String(diagnostics.contentType))) {
+                  const bytes = new Uint8Array(await probe.arrayBuffer());
+                  diagnostics.pdfUrl = probe.url;
+                  diagnostics.pdfStatus = probe.status;
+                  diagnostics.pdfContentType = diagnostics.contentType;
+                  diagnostics.startsWithPdfHeader = new TextDecoder("latin1").decode(bytes.slice(0, 8)).startsWith("%PDF-");
+                } else {
+                  const html = await probe.text();
+                  diagnostics.htmlLength = html.length;
+                  diagnostics.raceBlocksFound = (html.match(/(?:race-no|koşu\\s*\\d|\\d+\\s*\\.\\s*koşu)/gi) || []).length;
+                  diagnostics.horseRowsFound = (html.match(/gunluk-GunlukYarisProgrami-AtAdi|<tr\\b/gi) || []).length;
+                  diagnostics.foreignTracksFound = Math.max(
+                    Number(diagnostics.foreignTracksFound || 0),
+                    (html.match(/(?:Chantilly|Fairview|Gulfstream|Woodbine|Lingfield|Deauville)/gi) || []).length,
+                  );
+                  diagnostics.htmlSnippet = html.slice(0, 900)
+                    .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, "[script]")
+                    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, "[style]")
+                    .replace(/(cookie|token|authorization|set-cookie)[^>]*>/gi, "[redacted]");
+                }
+              } catch (probeError) {
+                diagnostics.probeError = probeError instanceof Error ? probeError.name + ": " + probeError.message : String(probeError);
+              }
               return json({
                 ok: false, source: "TJK", date: isoDate, venueId: selected[0].id,
                 error: "TJK_RACE_DATA_UNAVAILABLE",
-                message: "TJK program sayfası yanıt verdi ancak koşu ve at tablosu okunamadı. Resmî PDF kaynağı da doğrulanamadı.",
+                message: "TJK programı alındı ancak koşu ve at tablosu okunamadı.",
+                diagnostics,
               }, 503);
             }
           } catch (error) {
