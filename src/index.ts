@@ -1369,15 +1369,15 @@ export default {
                 } else {
                   const html = await probe.text();
                   diagnostics.htmlLength = html.length;
-                  diagnostics.raceBlocksFound = (html.match(/(?:race-no|koşu\\s*\\d|\\d+\\s*\\.\\s*koşu)/gi) || []).length;
-                  diagnostics.horseRowsFound = (html.match(/gunluk-GunlukYarisProgrami-AtAdi|<tr\\b/gi) || []).length;
+                  diagnostics.raceBlocksFound = (html.match(/(?:race-no|koşu\s*\d|\d+\s*\.\s*koşu)/gi) || []).length;
+                  diagnostics.horseRowsFound = (html.match(/gunluk-GunlukYarisProgrami-AtAdi|<tr\b/gi) || []).length;
                   diagnostics.foreignTracksFound = Math.max(
                     Number(diagnostics.foreignTracksFound || 0),
                     (html.match(/(?:Chantilly|Fairview|Gulfstream|Woodbine|Lingfield|Deauville)/gi) || []).length,
                   );
                   diagnostics.htmlSnippet = html.slice(0, 900)
-                    .replace(/<script\\b[\\s\\S]*?<\\/script>/gi, "[script]")
-                    .replace(/<style\\b[\\s\\S]*?<\\/style>/gi, "[style]")
+                    .replace(/<script\b[\s\S]*?<\/script>/gi, "[script]")
+                    .replace(/<style\b[\s\S]*?<\/style>/gi, "[style]")
                     .replace(/(cookie|token|authorization|set-cookie)[^>]*>/gi, "[redacted]");
                 }
               } catch (probeError) {
