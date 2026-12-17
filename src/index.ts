@@ -248,7 +248,9 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   ];
   const [year, month, day] = date.split("-");
   const tjkDate = year && month && day ? `${day}/${month}/${year}` : date;
-  const candidates = await Promise.all(dailyPages.map(async page => {
+  const diagnostics: string[] = [];
+  const successfulPages = new Map<string, string>();
+  const fetchDailyPage = async (page: string, attempt: number): Promise<void> => {
     try {
       const dailyUrl = new URL(page);
       dailyUrl.searchParams.set("Era", "today");
@@ -256,25 +258,40 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
       const response = await fetch(dailyUrl.toString(), {
         headers: {
           Accept: "text/html,application/xhtml+xml",
-          "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36",
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
           "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
           Referer: "https://www.tjk.org/",
           "Cache-Control": "no-cache",
         },
-        signal: AbortSignal.timeout(7000),
+        // TJK sometimes takes longer than seven seconds to answer from edge locations.
+        signal: AbortSignal.timeout(15000),
         cf: { cacheTtl: 30, cacheEverything: true },
       });
-      if (!response.ok) return "";
+      if (!response.ok) {
+        diagnostics.push(`attempt ${attempt}: HTTP ${response.status} ${new URL(page).pathname}`);
+        return;
+      }
       const html = await response.text();
-      return html.length > 1000 ? html : "";
-    } catch {
-      return "";
+      if (html.length > 1000) successfulPages.set(page, html);
+      else diagnostics.push(`attempt ${attempt}: empty/short response (${html.length} bytes) ${new URL(page).pathname}`);
+    } catch (error) {
+      const detail = error instanceof Error ? error.name + ": " + error.message : String(error);
+      diagnostics.push(`attempt ${attempt}: ${detail.slice(0, 180)} ${new URL(page).pathname}`);
     }
-  }));
+  };
+
+  // First pass queries all official TJK page variants in parallel. Retry only
+  // failed variants once, preserving successful pages and their meeting links.
+  await Promise.all(dailyPages.map(page => fetchDailyPage(page, 1)));
+  const failedPages = dailyPages.filter(page => !successfulPages.has(page));
+  if (failedPages.length) {
+    await Promise.all(failedPages.map(page => fetchDailyPage(page, 2)));
+  }
+  const candidates = [...successfulPages.values()];
   // Merge every official TJK mirror. Choosing only the first non-empty
   // page can hide foreign and late-night meetings present on other mirrors.
   const htmlPages = candidates.filter(candidate => candidate.length > 1000);
-  if (!htmlPages.length) throw new Error("TJK günlük yarış programı kaynaklarına zamanında ulaşılamadı.");
+  if (!htmlPages.length) throw new Error("TJK günlük yarış programı kaynaklarına iki denemede ulaşılamadı. Kaynak teşhisi: " + diagnostics.join(" | "));
 
   const found = new Map<string, Venue>();
   // Match all TJK city links, including overseas venues and alternate mirrors. Overseas meeting hrefs are not guaranteed
