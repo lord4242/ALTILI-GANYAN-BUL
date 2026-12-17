@@ -261,7 +261,7 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
           signal: AbortSignal.timeout(10000),
         });
         const contentType = response.headers.get("content-type") || "";
-        const available = response.ok && /application\\/pdf|application\\/octet-stream/i.test(contentType);
+        const available = response.ok && /application\/pdf|application\/octet-stream/i.test(contentType);
         try { await response.body?.cancel(); } catch { /* Header probe completed. */ }
         if (available) return {
           name,
