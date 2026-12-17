@@ -1075,7 +1075,12 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
       for (const item of page) {
         const value = String(item.str || "").trim();
         if (!value) continue;
-        let group = groups.find(g => Math.abs(g.y - item.y) < 2);
+        // PDF table cells can have slightly different baselines (bold horse
+        // names, superscript ages and regular-weight columns). A 2pt window
+        // split one logical runner row into fragments and discarded most of
+        // the later races. Merge only nearby baselines; separate horse rows
+        // are spaced farther apart in the official TJK programme PDFs.
+        let group = groups.find(g => Math.abs(g.y - item.y) < 4.5);
         if (!group) { group = { y: item.y, parts: [] }; groups.push(group); }
         group.parts.push({ x: item.x, text: value });
       }
