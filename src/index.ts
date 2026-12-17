@@ -283,13 +283,16 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
     const safeName = encodeURIComponent(name);
     // Current official TJK archive path (confirmed on live 2026 programme PDFs).
     // Keep the older PDF/PDFOzet archive paths as compatibility fallbacks.
+    // Prefer the complete daily-program archive. The newer resmiprogram
+    // endpoint can return a cover/summary PDF whose text layer does not contain
+    // the runner tables; accepting it first produced a false "valid PDF" venue
+    // with zero races and hid the complete official card in the older archive.
+    const archiveBase = "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + compactDate + "/";
     const variants = [
+      archiveBase + "PDF/GunlukYarisProgrami/" + fileDate + "-" + safeName + "-GunlukYarisProgrami-TR.pdf",
+      archiveBase + "PDFOzet/GunlukYarisProgrami/" + fileDate + "-" + safeName + "-GunlukYarisProgrami-TR.pdf",
       "https://medya-cdn.tjk.org/resmiprogram/" + year + "/" +
         compactResmiDate + "-resmi-program-" + safeName + ".pdf",
-      ...["PDF", "PDFOzet"].map(folder =>
-        "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + compactDate +
-        "/" + folder + "/GunlukYarisProgrami/" + fileDate + "-" + safeName +
-        "-GunlukYarisProgrami-TR.pdf"),
     ];
     for (const pdfUrl of variants) {
       try {
