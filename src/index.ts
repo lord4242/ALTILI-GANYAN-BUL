@@ -238,6 +238,7 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
   const [year, month, day] = date.split("-");
   if (!year || !month || !day) return [];
   const compactDate = year + "-" + month + "-" + day;
+  const compactResmiDate = year + month + day;
   const fileDate = day + "." + month + "." + year;
   // Official TJK PDF archive. TJK's CDN may reject byte-range probes;
   // use a normal GET and inspect only headers before cancelling the body.
@@ -248,10 +249,16 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
   const probeErrors: string[] = [];
   const found = await Promise.all(domesticTracks.map(async name => {
     const safeName = encodeURIComponent(name);
-    const variants = ["PDF", "PDFOzet"].map(folder =>
-      "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + compactDate +
-      "/" + folder + "/GunlukYarisProgrami/" + fileDate + "-" + safeName +
-      "-GunlukYarisProgrami-TR.pdf");
+    // Current official TJK archive path (confirmed on live 2026 programme PDFs).
+    // Keep the older PDF/PDFOzet archive paths as compatibility fallbacks.
+    const variants = [
+      "https://medya-cdn.tjk.org/resmiprogram/" + year + "/" +
+        compactResmiDate + "-resmi-program-" + safeName + ".pdf",
+      ...["PDF", "PDFOzet"].map(folder =>
+        "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + compactDate +
+        "/" + folder + "/GunlukYarisProgrami/" + fileDate + "-" + safeName +
+        "-GunlukYarisProgrami-TR.pdf"),
+    ];
     for (const pdfUrl of variants) {
       try {
         const response = await fetch(pdfUrl, {
