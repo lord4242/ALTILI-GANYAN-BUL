@@ -752,8 +752,18 @@ function parseRaceProgram(html: string): Race[] {
       });
     } else {
       const opened = tableStack.pop();
-      if (opened?.isTablesorter) {
-        tables.push({ index: opened.index, html: html.slice(opened.index, tableTokens.lastIndex) });
+      if (opened) {
+        const completeTable = html.slice(opened.index, tableTokens.lastIndex);
+        // TJK has served programme tables with the horse/runner cell classes
+        // intact but without the tablesorter class on the table element.
+        // Accept those first-party tables as well; requiring tablesorter here
+        // made the parser discard a valid card before examining its cells.
+        const hasTjkRunnerCells =
+          /gunluk-GunlukYarisProgrami-AtAdi/i.test(completeTable) &&
+          /gunluk-GunlukYarisProgrami-SiraId/i.test(completeTable);
+        if (opened.isTablesorter || hasTjkRunnerCells) {
+          tables.push({ index: opened.index, html: completeTable });
+        }
       }
     }
   }
