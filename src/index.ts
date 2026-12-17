@@ -397,17 +397,22 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
       } catch { /* Ignore malformed TJK links. */ }
     }
   }
-  if (found.size === 0) {
-    // TJK HTML may return a cached shell or an unrecognized page without
-    // meeting links. In that case use the official daily PDF archive too.
-    try {
-      const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
-      if (cdnVenues.length) return cdnVenues;
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      diagnostics.push("CDN fallback: " + detail.slice(0, 1800));
+  // Always merge the official PDF archive, not only when HTML has zero links.
+  // TJK mirrors can expose overseas/partial venue links while omitting domestic
+  // tracks; returning that partial list silently hides today's Turkish meetings.
+  try {
+    const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
+    for (const venue of cdnVenues) {
+      const duplicate = [...found.values()].some(item =>
+        item.name.toLocaleLowerCase("tr-TR") === venue.name.toLocaleLowerCase("tr-TR"));
+      if (!duplicate) found.set(venue.id, venue);
     }
-    throw new Error("TJK günlük sayfasında yarış merkezi bağlantısı bulunamadı; resmî PDF yedeği de başarısız. Kaynak teşhisi: " + diagnostics.join(" | "));
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    diagnostics.push("CDN PDF archive: " + detail.slice(0, 1800));
+  }
+  if (found.size === 0) {
+    throw new Error("TJK günlük sayfasında yarış merkezi bağlantısı bulunamadı; resmî PDF arşivi de başarısız. Kaynak teşhisi: " + diagnostics.join(" | "));
   }
   return [...found.values()];
 }
