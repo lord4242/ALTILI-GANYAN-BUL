@@ -239,14 +239,16 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
   if (!year || !month || !day) return [];
   const compactDate = year + "-" + month + "-" + day;
   const fileDate = day + "." + month + "." + year;
-  // Official TJK PDF archive layout: raporftp/TJKPDF/YYYY/YYYY-MM-DD/PDF*/GunlukYarisProgrami/
+  // Official TJK PDF archive. TJK's CDN may reject byte-range probes;
+  // use a normal GET and inspect only headers before cancelling the body.
   const domesticTracks = [
     "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
     "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
   ];
+  const probeErrors: string[] = [];
   const found = await Promise.all(domesticTracks.map(async name => {
     const safeName = encodeURIComponent(name);
-    const variants = ["PDFOzet", "PDF"].map(folder =>
+    const variants = ["PDF", "PDFOzet"].map(folder =>
       "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + compactDate +
       "/" + folder + "/GunlukYarisProgrami/" + fileDate + "-" + safeName +
       "-GunlukYarisProgrami-TR.pdf");
@@ -254,26 +256,35 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
       try {
         const response = await fetch(pdfUrl, {
           headers: {
-            Accept: "application/pdf",
-            Range: "bytes=0-0",
+            Accept: "application/pdf,*/*",
             "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
+            Referer: "https://www.tjk.org/",
           },
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(12000),
         });
         const contentType = response.headers.get("content-type") || "";
-        const available = response.ok && /application\/pdf|application\/octet-stream/i.test(contentType);
-        try { await response.body?.cancel(); } catch { /* Header probe completed. */ }
+        const contentLength = Number(response.headers.get("content-length") || "0");
+        const available = response.status === 200 &&
+          (/application\\/pdf|application\\/octet-stream/i.test(contentType) || contentLength > 10000);
+        try { await response.body?.cancel(); } catch { /* Headers are enough for discovery. */ }
         if (available) return {
           name,
           id: "TJK-CDN-" + fileDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
           url: pdfUrl,
           programPdfUrl: pdfUrl,
         } satisfies Venue;
-      } catch { /* Try the next official PDF variant. */ }
+        if (response.status !== 404) probeErrors.push(name + " " + response.status + " " + contentType);
+      } catch (error) {
+        probeErrors.push(name + " " + (error instanceof Error ? error.name + ": " + error.message : String(error)));
+      }
     }
     return null;
   }));
-  return found.filter((venue): venue is Venue => venue !== null);
+  const venues = found.filter((venue): venue is Venue => venue !== null);
+  if (!venues.length && probeErrors.length) {
+    throw new Error("TJK PDF CDN erişim teşhisi: " + probeErrors.slice(0, 12).join(" | "));
+  }
+  return venues;
 }
 
 async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
