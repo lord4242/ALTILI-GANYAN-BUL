@@ -26,6 +26,7 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
           const source = fs.readFileSync('src/index.ts', 'utf8');
+          const app = fs.readFileSync('app/lib/main.dart', 'utf8');
           const required = [
             'NO_VALID_SIXLI_PROGRAM',
             'inferSixliStartsWithGemini',
@@ -37,8 +38,17 @@ jobs:
             'function normalizeTjkDateInput',
             'const isoDate = normalizeTjkDateInput(date)',
             'getTjkVenuesUncached(isoDate)',
+            'const fallbackModel = "gemini-3.8-flash"',
           ];
           const missing = required.filter(token => !source.includes(token));
           if (missing.length) throw new Error('Critical guards missing: ' + missing.join(', '));
-          console.log('Critical programme-integrity guards: OK');
+          if (source.includes('const fallbackModel = "gemini-2.5-flash"')) {
+            throw new Error('Retired Gemini fallback model must not be used');
+          }
+          for (const timeout of [180, 240, 300]) {
+            if (!app.includes(`timeout(const Duration(seconds: ${timeout}))`)) {
+              throw new Error('Android API timeout contract missing: ' + timeout + 's');
+            }
+          }
+          console.log('Critical programme-integrity and Android timeout guards: OK');
           NODE
