@@ -1174,7 +1174,7 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     // text fragments. Inspect a short window, bounded to this active race and
     // stop before a new race heading so evidence cannot leak between races.
     const markerOnLine = getSixliNumber(line);
-    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
+    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s*\.\s*(.+)$/) || line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
     const markerNumber = markerOnLine ?? (!row ? getSixliNumber(markerWindow) : null);
     if (markerNumber !== null) {
       current.sixliNumber = markerNumber;
