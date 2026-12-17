@@ -214,6 +214,10 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       hasSixliProgram: completeSixliCount(races) > 0,
       raceCount: races.length,
       runnerCount: races.reduce((total, race) => total + race.runners.length, 0),
+      raceSummary: races.map(race => ({
+        number: race.number, runners: race.runners.length, sixliNumber: race.sixliNumber ?? null,
+        sixliEvidence: (race.sixliEvidence || []).slice(0, 2),
+      })),
       ...(races.length ? {} : { dataError: "TJK yanıtı alındı ancak koşu/at tablosu ayrıştırılamadı." }),
     };
   } catch (error) {
@@ -1119,18 +1123,18 @@ function parseTjkPdfLines(lines: string[]): Race[] {
 
     // Keep the exact TJK marker text for Gemini's programme-level interpretation.
     // The model may classify a marker, but it cannot invent one without this evidence.
-    const lineEvidence = extractSixliEvidence(lines.slice(i, Math.min(lines.length, i + 2)).join(" "));
+    const markerWindow = lines.slice(i, Math.min(lines.length, i + 6)).join(" ");
+    const lineEvidence = extractSixliEvidence(markerWindow);
     if (lineEvidence.length) {
       current.sixliEvidence = [...new Set([...(current.sixliEvidence || []), ...lineEvidence])];
     }
 
-    // PDF text extraction may split the sixli label over adjacent text rows.
-    // Inspect only this row and the immediately following row, never a later race.
+    // PDF text extraction may split the bet label across several positioned
+    // text fragments. Inspect a short window, bounded to this active race and
+    // stop before a new race heading so evidence cannot leak between races.
     const markerOnLine = getSixliNumber(line);
     const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
-    const markerNumber = markerOnLine ?? (!row
-      ? getSixliNumber(lines.slice(i, Math.min(lines.length, i + 2)).join(" "))
-      : null);
+    const markerNumber = markerOnLine ?? (!row ? getSixliNumber(markerWindow) : null);
     if (markerNumber !== null) {
       current.sixliNumber = markerNumber;
       current.sixliStart = true;
@@ -1340,6 +1344,7 @@ export default {
               venue: venue.name, venueId: venue.id, raceCount: status.raceCount,
               runnerCount: status.runnerCount, hasSixliProgram: status.hasSixliProgram,
               pdfUrl: status.programPdfUrl ?? null, dataError: status.dataError ?? null,
+              races: status.raceSummary ?? null,
             });
           }
           if (!eligibleVenues.length) {
