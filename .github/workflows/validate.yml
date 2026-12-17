@@ -34,6 +34,9 @@ jobs:
             'HOT_CACHE_TTL_MS',
             'inFlightRaceFetches',
             'body.sixliNumber !== 1 && body.sixliNumber !== 2',
+            'function normalizeTjkDateInput',
+            'const isoDate = normalizeTjkDateInput(date)',
+            'getTjkVenuesUncached(isoDate)',
           ];
           const missing = required.filter(token => !source.includes(token));
           if (missing.length) throw new Error('Critical guards missing: ' + missing.join(', '));
