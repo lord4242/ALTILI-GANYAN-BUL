@@ -383,7 +383,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
             'date': requestedDate,
           },
         ),
-      ).timeout(const Duration(seconds: 35));
+      ).timeout(const Duration(seconds: 180)); // Worker/TJK PDF akışı 35 saniyeyi aşabilir.
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
         throw Exception(data['message']?.toString() ?? 'TJK programı alınamadı.');
@@ -414,7 +414,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         venues = <Map<String, dynamic>>[];
         selectedVenueId = null;
         raceRows = <Map<String, dynamic>>[];
-        racesMessage = 'Koşu verisi alınamadı';
+        racesMessage = 'TJK programı alınamadı: $error'; // Gerçek hata kullanıcıdan gizlenmesin.
         loadingRaces = false;
         sixliPools = <Map<String, dynamic>>[];
         _clearActiveSelections();
