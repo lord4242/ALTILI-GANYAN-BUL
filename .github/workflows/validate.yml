@@ -39,6 +39,8 @@ jobs:
             'const isoDate = normalizeTjkDateInput(date)',
             'getTjkVenuesUncached(isoDate)',
             'const fallbackModel = "gemini-3.8-flash"',
+            'getTjkVenuesFromOfficialCdn(dateMatch[1])',
+            'QueryParameter_Tarih=(\\d{2}\\/\\d{2}\\/\\d{4})',
           ];
           const missing = required.filter(token => !source.includes(token));
           if (missing.length) throw new Error('Critical guards missing: ' + missing.join(', '));
