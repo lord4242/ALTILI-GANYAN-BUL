@@ -356,13 +356,18 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
         signal: AbortSignal.timeout(15000),
         // Bypass the previous forced edge cache so runner data is fetched afresh from TJK.
       });
+      const contentType = response.headers.get("content-type") || "";
       if (!response.ok) {
-        diagnostics.push(`attempt ${attempt}: HTTP ${response.status} ${new URL(page).pathname}`);
+        diagnostics.push(`attempt ${attempt}: HTTP ${response.status}; redirected=${response.redirected}; final=${response.url}; type=${contentType}; ${new URL(page).pathname}`);
         return;
       }
       const html = await response.text();
+      const anchorCount = (html.match(/<a\\b/gi) || []).length;
+      const venueIdCount = (html.match(/SehirId/gi) || []).length;
+      const raceWordCount = (html.match(/koşu|yaris|race|hipodrom/gi) || []).length;
+      diagnostics.push(`attempt ${attempt}: HTTP ${response.status}; redirected=${response.redirected}; final=${response.url}; type=${contentType}; bytes=${html.length}; anchors=${anchorCount}; SehirId=${venueIdCount}; raceWords=${raceWordCount}`);
       if (html.length > 1000) successfulPages.set(page, html);
-      else diagnostics.push(`attempt ${attempt}: empty/short response (${html.length} bytes) ${new URL(page).pathname}`);
+      else diagnostics.push(`short-body-preview=${html.slice(0, 260).replace(/\\s+/g, " ")}`);
     } catch (error) {
       const detail = error instanceof Error ? error.name + ": " + error.message : String(error);
       diagnostics.push(`attempt ${attempt}: ${detail.slice(0, 180)} ${new URL(page).pathname}`);
@@ -431,7 +436,15 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
     diagnostics.push("CDN PDF archive: " + detail.slice(0, 1800));
   }
   if (found.size === 0) {
-    throw new Error("TJK günlük sayfasında yarış merkezi bağlantısı bulunamadı; resmî PDF arşivi de başarısız. Kaynak teşhisi: " + diagnostics.join(" | "));
+    const snippets = htmlPages.map((html, index) => {
+      const needles = ["SehirId", "SehirAdi", "GunlukYarisProgrami", "foreign", "yurtdisi", "YurtDisi"];
+      const excerpts = needles.flatMap(needle => {
+        const at = html.toLocaleLowerCase("tr-TR").indexOf(needle.toLocaleLowerCase("tr-TR"));
+        return at >= 0 ? [needle + "@" + at + ":" + html.slice(Math.max(0, at - 180), Math.min(html.length, at + 420)).replace(/\\s+/g, " ")] : [];
+      });
+      return "page" + index + " excerpts=[" + excerpts.join(" || ") + "]";
+    });
+    throw new Error("TJK sayfaları HTTP ile alındı fakat hipodrom bağlantısı ayrıştırılamadı. Kaynak teşhisi: " + diagnostics.join(" | ") + " | " + snippets.join(" | "));
   }
   return [...found.values()];
 }
