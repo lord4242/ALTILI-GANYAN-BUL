@@ -193,6 +193,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null;
   upcomingRaceCount: number; hasSixliProgram: boolean; raceCount: number;
   runnerCount: number; dataError?: string;
+  raceSummary: Array<{ number: number; runners: number; sixliNumber: number | null; sixliEvidence: string[] }>;
 }> {
   try {
     const enriched = await enrichVenueProgram(venue);
@@ -226,6 +227,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
     return {
       ...venue, hasUpcomingRaces: false, hasPastRaces: false, nextRaceTime: null,
       upcomingRaceCount: 0, hasSixliProgram: false, raceCount: 0, runnerCount: 0,
+      raceSummary: [],
       dataError: error instanceof Error ? error.message.slice(0, 700) : String(error).slice(0, 700),
     };
   }
