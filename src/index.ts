@@ -384,7 +384,16 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
         if (!name || !id) continue;
         target.searchParams.set("Era", "today");
         target.searchParams.set("QueryParameter_Tarih", tjkDate);
-        found.set(id, { name, id, url: target.toString() });
+        const domesticTrackNames = new Set([
+          "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
+          "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
+        ]);
+        const [dateYear, dateMonth, dateDay] = tjkDate.split("/");
+        const directPdfUrl = domesticTrackNames.has(name) && dateYear && dateMonth && dateDay
+          ? "https://medya-cdn.tjk.org/resmiprogram/" + dateYear + "/" +
+            dateYear + dateMonth + dateDay + "-resmi-program-" + encodeURIComponent(name) + ".pdf"
+          : undefined;
+        found.set(id, { name, id, url: target.toString(), ...(directPdfUrl ? { programPdfUrl: directPdfUrl } : {}) });
       } catch { /* Ignore malformed TJK links. */ }
     }
   }
