@@ -238,8 +238,7 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
   const [year, month, day] = date.split("-");
   if (!year || !month || !day) return [];
   const compactDate = year + month + day;
-  // Official TJK CDN publishes per-hypodrome PDFs independently of the
-  // rate-limited tjk.org HTML programme page.
+  const diagnostics: string[] = [];
   const domesticTracks = [
     "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
     "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
@@ -257,19 +256,28 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
         signal: AbortSignal.timeout(10000),
       });
       const contentType = response.headers.get("content-type") || "";
-      const available = response.ok && /application\/pdf|application\/octet-stream/i.test(contentType);
-      try { await response.body?.cancel(); } catch { /* Headers are enough for discovery. */ }
-      return available ? {
-        name,
-        id: "TJK-CDN-" + compactDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
-        url: pdfUrl,
-        programPdfUrl: pdfUrl,
-      } satisfies Venue : null;
-    } catch {
+      const available = response.ok && /application\\/pdf|application\\/octet-stream/i.test(contentType);
+      if (available) {
+        try { await response.body?.cancel(); } catch { /* Ignore body cleanup errors. */ }
+        return {
+          name,
+          id: "TJK-CDN-" + compactDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
+          url: pdfUrl,
+          programPdfUrl: pdfUrl,
+        } satisfies Venue;
+      }
+      diagnostics.push(name + ": HTTP " + response.status + " (" + contentType + ")");
+      try { await response.body?.cancel(); } catch { /* Ignore body cleanup errors. */ }
+      return null;
+    } catch (error) {
+      const detail = error instanceof Error ? error.name + ": " + error.message : String(error);
+      diagnostics.push(name + ": " + detail.slice(0, 120));
       return null;
     }
   }));
-  return found.filter((venue): venue is Venue => venue !== null);
+  const venues = found.filter((venue): venue is Venue => venue !== null);
+  if (!venues.length) console.log("TJK official CDN discovery failed:", date, diagnostics.join(" | "));
+  return venues;
 }
 
 async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
