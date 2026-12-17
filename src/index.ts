@@ -273,7 +273,7 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
           url: pdfUrl,
           programPdfUrl: pdfUrl,
         } satisfies Venue;
-        if (response.status !== 404) probeErrors.push(name + " " + response.status + " " + contentType);
+        probeErrors.push(name + " " + response.status + " " + contentType + " " + pdfUrl);
       } catch (error) {
         probeErrors.push(name + " " + (error instanceof Error ? error.name + ": " + error.message : String(error)));
       }
