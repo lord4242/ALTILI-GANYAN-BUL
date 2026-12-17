@@ -149,7 +149,8 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
       const response = await fetch(venue.url, {
         headers,
         signal: AbortSignal.timeout(12000),
-        cf: { cacheTtl: 30, cacheEverything: true },
+        // Always fetch the selected date's live TJK page; do not reuse an edge-cached
+        // daily programme when meetings or overseas links have changed.
       });
       lastHttpStatus = response.status;
       if (!response.ok) continue;
@@ -217,20 +218,36 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   }
 }
 
+function normalizeTjkDateInput(value: string): string | null {
+  // API handlers naturally work with TJK's dd/MM/yyyy format, while the
+  // daily-page URL builder below needs canonical yyyy-MM-dd input.
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value
+    : (() => {
+        const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value);
+        return match ? match[3] + "-" + match[2] + "-" + match[1] : null;
+      })();
+  return iso && dateToTjk(iso) ? iso : null;
+}
+
 async function getTjkVenues(date: string): Promise<Venue[]> {
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
+  // Use one canonical key so ISO and TJK-formatted calls share the same cache
+  // entry and the daily-page query never becomes undefined/undefined/undefined.
   pruneHotCache(hotVenueCache);
-  const cached = hotVenueCache.get(date);
+  const cached = hotVenueCache.get(isoDate);
   if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
-  const pending = inFlightVenueFetches.get(date);
+  const pending = inFlightVenueFetches.get(isoDate);
   if (pending) return cloneVenues(await pending);
-  const operation = getTjkVenuesUncached(date);
-  inFlightVenueFetches.set(date, operation);
+  const operation = getTjkVenuesUncached(isoDate);
+  inFlightVenueFetches.set(isoDate, operation);
   try {
     const venues = await operation;
-    if (venues.length) hotVenueCache.set(date, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, venues: cloneVenues(venues) });
+    if (venues.length) hotVenueCache.set(isoDate, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, venues: cloneVenues(venues) });
     return cloneVenues(venues);
   } finally {
-    inFlightVenueFetches.delete(date);
+    inFlightVenueFetches.delete(isoDate);
   }
 }
 
@@ -337,7 +354,7 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
         },
         // TJK sometimes takes longer than seven seconds to answer from edge locations.
         signal: AbortSignal.timeout(15000),
-        cf: { cacheTtl: 30, cacheEverything: true },
+        // Bypass the previous forced edge cache so runner data is fetched afresh from TJK.
       });
       if (!response.ok) {
         diagnostics.push(`attempt ${attempt}: HTTP ${response.status} ${new URL(page).pathname}`);
@@ -378,7 +395,9 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
       const href = match[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
       try {
         const target = new URL(href, "https://www.tjk.org");
-        if (!/\/Info\/Sehir\//i.test(target.pathname)) continue;
+        // TJK mirrors do not always expose the venue route under /Info/Sehir/.
+        // Treat the first-party SehirId query parameter as the stable identifier
+        // and accept it regardless of the path casing/route used by that mirror.
         const id = target.searchParams.get("SehirId")?.trim();
         const name = target.searchParams.get("SehirAdi")?.trim() || cleanCell(match[2]).trim();
         if (!name || !id) continue;
@@ -736,8 +755,18 @@ function parseRaceProgram(html: string): Race[] {
       });
     } else {
       const opened = tableStack.pop();
-      if (opened?.isTablesorter) {
-        tables.push({ index: opened.index, html: html.slice(opened.index, tableTokens.lastIndex) });
+      if (opened) {
+        const completeTable = html.slice(opened.index, tableTokens.lastIndex);
+        // TJK has served programme tables with the horse/runner cell classes
+        // intact but without the tablesorter class on the table element.
+        // Accept those first-party tables as well; requiring tablesorter here
+        // made the parser discard a valid card before examining its cells.
+        const hasTjkRunnerCells =
+          /gunluk-GunlukYarisProgrami-AtAdi/i.test(completeTable) &&
+          /gunluk-GunlukYarisProgrami-SiraId/i.test(completeTable);
+        if (opened.isTablesorter || hasTjkRunnerCells) {
+          tables.push({ index: opened.index, html: completeTable });
+        }
       }
     }
   }
@@ -986,7 +1015,7 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     await new Promise(resolve => setTimeout(resolve, 1200 * (attempt + 1)));
   }
   if (!response?.ok && /HTTP 503|HTTP 429|HTTP 502|HTTP 504/.test(lastFailure) && model !== "gemini-2.5-flash") {
-    const fallbackModel = "gemini-2.5-flash";
+    const fallbackModel = "gemini-3.8-flash";
     const fallbackEndpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(fallbackModel) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
     const fallbackResponse = await fetch(fallbackEndpoint, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: payload,
@@ -1128,26 +1157,39 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   return [];
 }
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
-  // A verified first-party daily CDN PDF is more reliable than the optional
-  // PDF link embedded in TJK's city HTML page. Never overwrite that URL.
+  // Prefer a PDF linked by the selected TJK city page.
   if (venue.programPdfUrl) return venue;
   try {
     const response = await fetch(venue.url, {
       headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) return venue;
-    const html = await response.text();
-    // TJK mirrors vary attribute casing/order and may append query parameters.
-    const hrefs = [...html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)].map(m =>
-      m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
-    const pdfCandidates = hrefs.map(href => {
-      try { return new URL(href, venue.url).toString(); } catch { return ""; }
-    }).filter(value => value && /\.pdf(?:[?#]|$)/i.test(value));
-    const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
-      pdfCandidates[0];
-    return pdf ? { ...venue, programPdfUrl: pdf } : venue;
-  } catch { return venue; }
+    if (response.ok) {
+      const html = await response.text();
+      const hrefs = [...html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)].map(m =>
+        m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
+      const pdfCandidates = hrefs.map(href => {
+        try { return new URL(href, venue.url).toString(); } catch { return ""; }
+      }).filter(value => value && /\.pdf(?:[?#]|$)/i.test(value));
+      const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
+        pdfCandidates[0];
+      if (pdf) return { ...venue, programPdfUrl: pdf };
+    }
+  } catch { /* Continue to the verified official CDN archive. */ }
+
+  // The city page often omits its PDF anchor even though TJK publishes the
+  // same day's official programme in the resmiprogram archive. Probe that
+  // archive for this exact venue before declaring the PDF unavailable.
+  const dateMatch = venue.url.match(/[?&]QueryParameter_Tarih=(\d{2}\/\d{2}\/\d{4})/i);
+  if (dateMatch) {
+    try {
+      const archived = await getTjkVenuesFromOfficialCdn(dateMatch[1]);
+      const match = archived.find(item =>
+        item.name.localeCompare(venue.name, "tr", { sensitivity: "base" }) === 0);
+      if (match?.programPdfUrl) return { ...venue, programPdfUrl: match.programPdfUrl };
+    } catch { /* Preserve the original venue; HTML parsing can still succeed. */ }
+  }
+  return venue;
 }
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
