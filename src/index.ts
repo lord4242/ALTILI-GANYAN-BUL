@@ -1154,26 +1154,39 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   return [];
 }
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
-  // A verified first-party daily CDN PDF is more reliable than the optional
-  // PDF link embedded in TJK's city HTML page. Never overwrite that URL.
+  // Prefer a PDF linked by the selected TJK city page.
   if (venue.programPdfUrl) return venue;
   try {
     const response = await fetch(venue.url, {
       headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
       signal: AbortSignal.timeout(8000),
     });
-    if (!response.ok) return venue;
-    const html = await response.text();
-    // TJK mirrors vary attribute casing/order and may append query parameters.
-    const hrefs = [...html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)].map(m =>
-      m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
-    const pdfCandidates = hrefs.map(href => {
-      try { return new URL(href, venue.url).toString(); } catch { return ""; }
-    }).filter(value => value && /\.pdf(?:[?#]|$)/i.test(value));
-    const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
-      pdfCandidates[0];
-    return pdf ? { ...venue, programPdfUrl: pdf } : venue;
-  } catch { return venue; }
+    if (response.ok) {
+      const html = await response.text();
+      const hrefs = [...html.matchAll(/\\bhref\\s*=\\s*["']([^"']+)["']/gi)].map(m =>
+        m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
+      const pdfCandidates = hrefs.map(href => {
+        try { return new URL(href, venue.url).toString(); } catch { return ""; }
+      }).filter(value => value && /\\.pdf(?:[?#]|$)/i.test(value));
+      const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
+        pdfCandidates[0];
+      if (pdf) return { ...venue, programPdfUrl: pdf };
+    }
+  } catch { /* Continue to the verified official CDN archive. */ }
+
+  // The city page often omits its PDF anchor even though TJK publishes the
+  // same day's official programme in the resmiprogram archive. Probe that
+  // archive for this exact venue before declaring the PDF unavailable.
+  const dateMatch = venue.url.match(/[?&]QueryParameter_Tarih=(\\d{2}\\/\\d{2}\\/\\d{4})/i);
+  if (dateMatch) {
+    try {
+      const archived = await getTjkVenuesFromOfficialCdn(dateMatch[1]);
+      const match = archived.find(item =>
+        item.name.localeCompare(venue.name, "tr", { sensitivity: "base" }) === 0);
+      if (match?.programPdfUrl) return { ...venue, programPdfUrl: match.programPdfUrl };
+    } catch { /* Preserve the original venue; HTML parsing can still succeed. */ }
+  }
+  return venue;
 }
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
