@@ -84,9 +84,6 @@ class CouponPage extends StatefulWidget {
 
 class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   final DirectRaceApi _directApi = DirectRaceApi();
-  // Production Worker: TJK official programme is the source of truth.
-  // Retained legacy Worker endpoint for rollback; direct client flow is active.\n  // ignore: unused_field\n  static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
-
   bool providerConfigured = false;
   bool _sourcesExpanded = false;
   bool serverReachable = false;
