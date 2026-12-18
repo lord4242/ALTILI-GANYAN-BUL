@@ -84,11 +84,21 @@ function raceTimeMinutes(value: string | null): number | null {
 }
 
 function completeSixliCount(races: Race[]): number {
-  return [1, 2].filter(number => {
-    const start = races.findIndex(race => race.sixliNumber === number);
-    return start >= 0 && start + 6 <= races.length &&
-      races.slice(start, start + 6).every((race, index) =>
-        race.runners.length > 0 && race.number === races[start].number + index);
+  const ordered = [...races].sort((a, b) => a.number - b.number);
+  return [
+    { pool: 1, firstRace: 1, lastRace: 6 },
+    { pool: 2, firstRace: 7, lastRace: 12 },
+  ].filter(({ pool, firstRace, lastRace }) => {
+    const sixRaces = ordered.filter(race =>
+      race.number >= firstRace && race.number <= lastRace
+    );
+    return sixRaces.length === 6 &&
+      sixRaces.every((race, index) =>
+        race.number === firstRace + index &&
+        race.sixliNumber === pool &&
+        Array.isArray(race.runners) &&
+        race.runners.length > 0
+      );
   }).length;
 }
 
@@ -158,8 +168,13 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
       const contentType = response.headers.get("content-type") || "";
       if (/application\/pdf/i.test(contentType)) {
         const bytes = new Uint8Array(await response.arrayBuffer());
-        const pdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
-        if (pdfRaces.length > races.length) races = pdfRaces;
+        try {
+          validateTjkPdfResponse(response, bytes, venue.url);
+          const pdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
+          if (pdfRaces.length > races.length) races = pdfRaces;
+        } catch (pdfError) {
+          console.warn("[tjk-pdf]", pdfError instanceof Error ? pdfError.message : String(pdfError));
+        }
       } else {
         const html = await response.text();
         if (html.length > 500) {
@@ -1235,9 +1250,29 @@ function parseTjkPdfLines(lines: string[]): Race[] {
   return races.filter(race => race.runners.length > 0).sort((a, b) => a.number - b.number);
 }
 
+function validateTjkPdfResponse(response: Response, bytes: Uint8Array, source: string): void {
+  const contentType = (response.headers.get("content-type") || "").toLowerCase();
+  if (!response.ok) {
+    throw new Error(source + ": PDF HTTP " + response.status);
+  }
+  if (!contentType.includes("application/pdf")) {
+    throw new Error(source + ": PDF olmayan Content-Type (" + (contentType || "missing") + ")");
+  }
+  if (bytes.length < 1024) {
+    throw new Error(source + ": PDF çok küçük/boş (" + bytes.length + " byte)");
+  }
+  const header = new TextDecoder("latin1").decode(bytes.slice(0, 1024));
+  if (!/%PDF-[0-9.]+/.test(header)) {
+    throw new Error(source + ": %PDF- imzası bulunamadı");
+  }
+}
+
 async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
   // Keep one PDF.js pass per document: Workers have a strict CPU budget and
   // running a second full extraction pass can terminate the request (1102).
+  if (bytes.length < 1024 || !/%PDF-[0-9.]+/.test(new TextDecoder("latin1").decode(bytes.slice(0, 1024)))) {
+    throw new Error("PDF ayrıştırılmadı: imza geçersiz veya dosya boş.");
+  }
   return parseTjkPdfLines(await extractTjkPdfLines(bytes));
 }
 
@@ -1271,8 +1306,18 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
         headers: { Accept: "application/pdf", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
         signal: AbortSignal.timeout(12000),
       });
-      if (!response.ok) continue;
+      if (!response.ok) {
+        console.warn("[tjk-pdf]", pdfUrl, "HTTP", response.status);
+        continue;
+      }
+      const contentType = response.headers.get("content-type") || "";
       const bytes = new Uint8Array(await response.arrayBuffer());
+      try {
+        validateTjkPdfResponse(response, bytes, pdfUrl);
+      } catch (validationError) {
+        console.warn("[tjk-pdf]", validationError instanceof Error ? validationError.message : String(validationError));
+        continue;
+      }
       const parsed = parseTjkPdfLines(await extractTjkPdfLines(bytes));
       if (parsed.length) {
         parsedVariants.push(parsed);
