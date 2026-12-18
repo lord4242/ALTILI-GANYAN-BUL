@@ -512,7 +512,9 @@ async function writeTjkProgrammeSnapshot(
 
 async function syncTjkProgrammeToD1(env: Env, date: string): Promise<{ venueCount: number; storedCount: number; errors: string[] }> {
   if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
-  const venues = await getTjkVenuesUncached(date);
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
+  const venues = await getTjkVenuesUncached(isoDate);
   let storedCount = 0;
   const errors: string[] = [];
   // Fetch and persist one meeting at a time to keep PDF parsing within Worker
