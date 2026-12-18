@@ -1,4 +1,5 @@
-import 'dart:async';\nimport 'dart:convert';
+import 'dart:async';
+import 'dart:convert';
 
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
@@ -219,6 +220,7 @@ class DirectRaceApi {
   }
 
   static const List<Map<String, String>> comparisonSources = [
+    {'id':'yenibeygir','name':'Yenibeygir','url':'https://yenibeygir.com/'},
     {'id':'fanatik_hipodrom','name':'Fanatik Hipodrom','url':'https://www.fanatik.com.tr/at-yarisi'},
     {'id':'puanli_altili_bulten','name':'Puanlı Altılı Bülten','url':'https://bayganyan.com/puanli-bulten'},
     {'id':'ebayi','name':'eBayi','url':'https://ebayi.org/'},
@@ -233,21 +235,33 @@ class DirectRaceApi {
   }) async {
     final parts = date.split('-');
     final dateText = '${parts[2]}.${parts[1]}.${parts[0]}';
+    const monthNames = <String>[
+      'Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran',
+      'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık',
+    ];
+    final month = int.tryParse(parts[1]);
+    final yenibeygirDate = month != null && month >= 1 && month <= 12
+        ? '${int.parse(parts[2])} ${monthNames[month - 1]} ${parts[0]}'
+        : dateText;
     final names = races.expand((race) => (race['runners'] as List)
       .map((runner) => (runner as Map)['name'].toString())).toSet();
     return Future.wait(comparisonSources.map((source) async {
       try {
         final response = await _client.get(Uri.parse(source['url']!), headers: _headers)
-          .timeout(const Duration(seconds: 9));
+          .timeout(const Duration(seconds: 12));
         if (response.statusCode != 200) return {...source, 'status':'unavailable', 'error':'HTTP ${response.statusCode}'};
         final text = html_parser.parse(response.body).body?.text ?? '';
         final normalized = text.toLowerCase();
         final matched = names.where((name) => normalized.contains(name.toLowerCase())).length;
-        final verified = text.contains(dateText) && normalized.contains(venue.toLowerCase()) && matched >= 2;
+        final isYenibeygir = source['id'] == 'yenibeygir';
+        final pageDate = isYenibeygir ? yenibeygirDate : dateText;
+        final verified = normalized.contains(pageDate.toLowerCase()) &&
+            normalized.contains(venue.toLowerCase()) && matched >= 2;
+        final excerptLimit = isYenibeygir ? 8000 : 3500;
         return {...source, 'status': verified ? 'read' : 'stale_or_unmatched',
           'matchedHorseCount': matched,
-          'excerpt': verified ? text.substring(0, text.length > 3500 ? 3500 : text.length) : '',
-          if (!verified) 'error':'Tarih, hipodrom ve en az iki TJK atı aynı sayfada doğrulanamadı.'};
+          'excerpt': verified ? text.substring(0, text.length > excerptLimit ? excerptLimit : text.length) : '',
+          if (!verified) 'error':'Tarih, hipodrom ve en az iki at adı aynı sayfada doğrulanamadı.'};
       } catch (error) {
         return {...source, 'status':'unavailable', 'error':error.toString()};
       }
@@ -283,7 +297,7 @@ class DirectRaceApi {
         .map((runner) => (runner as Map)['number'] as int)
         .toSet()).toList();
     final prompt = '''
-Yalnızca verilen resmi TJK at listesini kullan. At numarası, oran, AGF, form veya istatistik uydurma.
+Uygulamada doğrulanmış yarış programındaki at listesini esas al. Yenibeygir bültenini ek analiz kaynağı olarak kullan; at numarası, oran, AGF, form veya istatistik uydurma.
 Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut at numaralarını seç.
 Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak için JSON döndür.
 Azami kupon bütçesi: $maxBudgetTL TL. Her kombinasyon 1 TL kabul edilir; seçilen at adetlerinin çarpımı bu bütçeyi kesinlikle aşmamalı.
@@ -291,7 +305,7 @@ Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli d
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular: ${jsonEncode(races)}\nAltı bağımsız karşılaştırma kaynağından aynı tarih, hipodrom ve en az iki at adıyla doğrulanmış kayıtlar: ${jsonEncode(research)}
+Koşular: ${jsonEncode(races)}\nYenibeygir başta olmak üzere karşılaştırma kaynaklarından aynı tarih, hipodrom ve en az iki at adıyla doğrulanmış kayıtlar: ${jsonEncode(research)}
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
     final uri = Uri.https('generativelanguage.googleapis.com',
