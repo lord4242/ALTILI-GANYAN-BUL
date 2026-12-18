@@ -268,7 +268,7 @@ class DirectRaceApi {
         final excerptLimit = source['id'] == 'yenibeygir' ||
                 source['id'] == 'ganyan_canavari' ? 10000 : 6000;
         final excerpt = text.length > excerptLimit ? text.substring(0, excerptLimit) : text;
-        final hasReadableData = excerpt.length >= 80;
+        final hasReadableData = matched > 0 || (dateMatched && venueMatched && excerpt.length >= 80);
         final result = <String, dynamic>{...source,
           'status': verified ? 'verified' : (hasReadableData ? 'unverified' : 'no_readable_data'),
           'httpStatus':response.statusCode,
@@ -317,17 +317,17 @@ class DirectRaceApi {
         throw Exception('Altı ayak sıralaması veya at listesi doğrulanamadı.');
       }
     }
-    final verifiedSources = research.where((source) => source['status'] == 'verified').length;
-    final readableSources = research.where((source) =>
-        source['status'] == 'verified' || source['status'] == 'unverified').length;
-    if (verifiedSources == 0 || readableSources == 0) {
-      throw Exception('Kaynak verisi eksik: Ganyan Canavarı içeriği tarih, hipodrom ve at bilgileriyle doğrulanmadan Gemini kupon üretemez.');
-    }
+    // TJK is the primary, authoritative race-card source. Ganyan Canavarı is
+    // secondary corroboration only; its dynamic page may be unavailable to a
+    // plain HTTP client. A secondary-source outage must not block analysis of
+    // a complete, validated TJK card, and must never be presented as verified.
+    final verifiedSecondarySources = research.where((source) =>
+        source['id'] == 'ganyan_canavari' && source['status'] == 'verified').length;
     final allowed = races.map((race) => (race['runners'] as List)
         .map((runner) => (runner as Map)['number'] as int)
         .toSet()).toList();
     final prompt = '''
-Uygulamadaki yarış programını ve Ganyan Canavarı'nın sağladığı yarış/at bilgilerini esas al; at numarası, oran, AGF, form veya istatistik uydurma.
+TJK resmi günlük yarış programı birincil ve yetkili kaynaktır. Ganyan Canavarı yalnızca ikincil doğrulama/karşılaştırma kaynağıdır. Yalnızca status=verified olan Ganyan Canavarı verisini destekleyici bilgi olarak kullan; diğer durumlarda bu kaynağı kullanma ve TJK verisiyle devam et. At numarası, oran, AGF, form veya istatistik uydurma.
 Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut at numaralarını seç.
 Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak için JSON döndür.
 Azami kupon bütçesi: $maxBudgetTL TL. Her kombinasyon 1 TL kabul edilir; seçilen at adetlerinin çarpımı bu bütçeyi kesinlikle aşmamalı.
@@ -339,7 +339,7 @@ Koşular: ${jsonEncode(races)}\nTek web kaynağı Ganyan Canavarı'ndan alınan 
 Yalnızca Ganyan Canavarı kaynağını incele. Yalnızca status=verified olan kaynakların bugünkü tarih/hipodrom/at bilgilerini doğrulanmış kabul et. status=unverified içerikleri ek görüş/istatistik olarak değerlendir; güncel yarış verisi olduklarını varsayma. status=no_readable_data veya unavailable kaynaklardan veri uydurma. Hangi kaynağın hangi bilgiyi desteklediğini gerekçende belirt.
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
-    print('[gemini] prompt_chars=${prompt.length} verified_sources=$verifiedSources readable_sources=$readableSources total_sources=${research.length}');
+    print('[gemini] prompt_chars=${prompt.length} verified_secondary_sources=$verifiedSecondarySources total_secondary_sources=${research.length}');
     final uri = Uri.https('generativelanguage.googleapis.com',
         '/v1beta/models/$_geminiModel:generateContent', {'key': _geminiKey});
     final response = await _client
