@@ -256,13 +256,22 @@ class DirectRaceApi {
         final matched = names.where((name) => normalized.contains(name.toLowerCase())).length;
         final isYenibeygir = source['id'] == 'yenibeygir';
         final pageDate = isYenibeygir ? yenibeygirDate : dateText;
-        final verified = normalized.contains(pageDate.toLowerCase()) &&
-            normalized.contains(venue.toLowerCase()) && matched >= 2;
-        final excerptLimit = isYenibeygir ? 8000 : 3500;
-        return {...source, 'status': verified ? 'read' : 'stale_or_unmatched',
+        final dateMatched = normalized.contains(pageDate.toLowerCase());
+        final venueMatched = normalized.contains(venue.toLowerCase());
+        final verified = dateMatched && venueMatched && matched >= 2;
+        // Send readable content from every site; preserve verification metadata.
+        final excerptLimit = source['id'] == 'yenibeygir' ||
+                source['id'] == 'ganyan_canavari' ? 10000 : 6000;
+        final excerpt = text.trim().isEmpty ? '' :
+            text.substring(0, text.length > excerptLimit ? excerptLimit : text.length);
+        final hasReadableData = excerpt.length >= 80;
+        return {...source,
+          'status': verified ? 'verified' : (hasReadableData ? 'unverified' : 'no_readable_data'),
+          'dateMatched': dateMatched,
+          'venueMatched': venueMatched,
           'matchedHorseCount': matched,
-          'excerpt': verified ? text.substring(0, text.length > excerptLimit ? excerptLimit : text.length) : '',
-          if (!verified) 'error':'Tarih, hipodrom ve en az iki at adı aynı sayfada doğrulanamadı.'};
+          'excerpt': excerpt,
+          if (!verified) 'warning':'İçerik Gemini’ye gönderildi; tarih, hipodrom ve at eşleşmesi tam doğrulanmadı.'};
       } catch (error) {
         return {...source, 'status':'unavailable', 'error':error.toString()};
       }
@@ -306,7 +315,8 @@ Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli d
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular: ${jsonEncode(races)}\nGanyan Canavarı ve Yenibeygir başta olmak üzere kaynaklardan aynı tarih, hipodrom ve en az iki at adıyla doğrulanmış kayıtlar: ${jsonEncode(research)}
+Koşular: ${jsonEncode(races)}\nSekiz web kaynağının tamamından alınan sayfa içerikleri ve doğrulama durumları: ${jsonEncode(research)}
+Tüm kaynakları ayrı ayrı incele. Yalnızca status=verified olan kaynakların bugünkü tarih/hipodrom/at bilgilerini doğrulanmış kabul et. status=unverified içerikleri ek görüş/istatistik olarak değerlendir; güncel yarış verisi olduklarını varsayma. status=no_readable_data veya unavailable kaynaklardan veri uydurma. Hangi kaynağın hangi bilgiyi desteklediğini gerekçende belirt.
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
     final uri = Uri.https('generativelanguage.googleapis.com',
