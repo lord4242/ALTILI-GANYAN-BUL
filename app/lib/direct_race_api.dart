@@ -114,7 +114,10 @@ class DirectRaceApi {
       'HIPODROMKODU', 'HIPODROM_KODU', 'HIPODROMKOD', 'KOD',
       'KODU', 'ID', 'CODE', 'code', 'slug',
     ]);
-    if (code == null && mapKey != null && RegExp(r'^[A-Za-z0-9_-]{2,}$').hasMatch(mapKey)) code = mapKey;
+    if (code == null && mapKey != null &&
+        RegExp(r'^[A-Za-z0-9_-]{2,}').hasMatch(mapKey)) {
+      code = mapKey;
+    }
     if (name != null && code != null) _addVenue(found, code, name);
     for (final entry in node.entries) {
       if (entry.value is Map || entry.value is List) {
@@ -123,8 +126,13 @@ class DirectRaceApi {
         final key = entry.key.toString();
         final value = entry.value.toString().trim();
         const metadataKeys = {'TARIH', 'DATE', 'VERSION', 'HAVA', 'DURUM'};
-        if (!metadataKeys.contains(key.toUpperCase()) &&
-            RegExp(r'^[A-Za-z0-9_-]{2,}
+        final looksLikeCode = RegExp(r'^[A-Za-z0-9_-]{2,}').hasMatch(key);
+        final looksLikeDate = value.contains('/') || value.contains('.');
+        if (!metadataKeys.contains(key.toUpperCase()) && looksLikeCode &&
+            !looksLikeDate && value.length >= 2) {
+          _addVenue(found, key, value);
+        }
+      }
     }
   }
 
