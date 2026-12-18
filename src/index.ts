@@ -1132,8 +1132,11 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     // on adjacent positioned lines. Inspect a short forward window as well
     // as the current line so a split heading cannot silently drop a whole race.
     const headingWindow = lines.slice(i, Math.min(lines.length, i + 3)).join(" ");
-    const heading = line.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i) ||
-      headingWindow.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i);
+    // Current TJK resmiprogram PDFs use headings such as "1 2 YŞ. İNGİLİZLER"
+    // instead of the older explicit "1. Koşu" heading.
+    const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i) ||
+      headingWindow.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i) ||
+      line.match(/(?:^|\s)(\d{1,2})\s+\d{1,2}\s+Y[ŞK]\s*\./i);
     if (heading) {
       if (current && current.runners.length) races.push(current);
       const n = Number(heading[1]);
@@ -1179,7 +1182,10 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     // text fragments. Inspect a short window, bounded to this active race and
     // stop before a new race heading so evidence cannot leak between races.
     const markerOnLine = getSixliNumber(line);
-    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s*\.\s*(.+)$/) || line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/);
+    const row = line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s*\.\s*(.+)$/) ||
+      line.match(/^\s*(\d{1,2})(?:\s*\(\d{1,2}\))?\s+(.+)$/) ||
+      // Some extracted items join the runner number to its name (e.g. 13MUŞUN).
+      line.match(/^\s*(\d{1,2})([A-ZÇĞİÖŞÜ][^0-9].*)$/);
     const markerNumber = markerOnLine ?? (!row ? getSixliNumber(markerWindow) : null);
     if (markerNumber !== null) {
       current.sixliNumber = markerNumber;
