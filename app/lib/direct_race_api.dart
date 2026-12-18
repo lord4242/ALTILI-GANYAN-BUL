@@ -220,14 +220,11 @@ class DirectRaceApi {
   }
 
   static const List<Map<String, String>> comparisonSources = [
-    {'id':'ganyan_canavari','name':'Ganyan Canavarı','url':'https://www.ganyancanavari.com.tr/mobile/yaris-programi.html'},
-    {'id':'yenibeygir','name':'Yenibeygir','url':'https://yenibeygir.com/'},
-    {'id':'fanatik_hipodrom','name':'Fanatik Hipodrom','url':'https://www.fanatik.com.tr/at-yarisi'},
-    {'id':'puanli_altili_bulten','name':'Puanlı Altılı Bülten','url':'https://bayganyan.com/puanli-bulten'},
-    {'id':'ebayi','name':'eBayi','url':'https://ebayi.org/'},
-    {'id':'istinye_ganyan','name':'İstinye Ganyan','url':'https://istinyeganyan.com/ganyan/tahminler/'},
-    {'id':'altili_ganyan','name':'Altılı Ganyan','url':'https://www.altiliganyan.com/'},
-    {'id':'hipodrom_hazir_kuponlar','name':'Hipodrom Hazır Kuponlar','url':'https://www.hipodrom.com/'},
+    {
+      'id': 'ganyan_canavari',
+      'name': 'Ganyan Canavarı',
+      'url': 'https://www.ganyancanavari.com.tr/mobile/yaris-programi.html',
+    },
   ];
 
   Future<List<Map<String, dynamic>>> fetchComparisonSources({
@@ -324,13 +321,13 @@ class DirectRaceApi {
     final readableSources = research.where((source) =>
         source['status'] == 'verified' || source['status'] == 'unverified').length;
     if (verifiedSources == 0 || readableSources == 0) {
-      throw Exception('Kaynak verisi eksik: 8 karşılaştırma sitesinden en az biri tarih, hipodrom ve at bilgileriyle doğrulanmadan Gemini kupon üretemez.');
+      throw Exception('Kaynak verisi eksik: Ganyan Canavarı içeriği tarih, hipodrom ve at bilgileriyle doğrulanmadan Gemini kupon üretemez.');
     }
     final allowed = races.map((race) => (race['runners'] as List)
         .map((runner) => (runner as Map)['number'] as int)
         .toSet()).toList();
     final prompt = '''
-Uygulamada doğrulanmış yarış programındaki at listesini esas al. Yenibeygir bültenini ek analiz kaynağı olarak kullan; at numarası, oran, AGF, form veya istatistik uydurma.
+Uygulamadaki yarış programını ve Ganyan Canavarı'nın sağladığı yarış/at bilgilerini esas al; at numarası, oran, AGF, form veya istatistik uydurma.
 Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut at numaralarını seç.
 Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak için JSON döndür.
 Azami kupon bütçesi: $maxBudgetTL TL. Her kombinasyon 1 TL kabul edilir; seçilen at adetlerinin çarpımı bu bütçeyi kesinlikle aşmamalı.
@@ -338,8 +335,8 @@ Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli d
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular: ${jsonEncode(races)}\nSekiz web kaynağının tamamından alınan sayfa içerikleri ve doğrulama durumları: ${jsonEncode(research)}
-Tüm kaynakları ayrı ayrı incele. Yalnızca status=verified olan kaynakların bugünkü tarih/hipodrom/at bilgilerini doğrulanmış kabul et. status=unverified içerikleri ek görüş/istatistik olarak değerlendir; güncel yarış verisi olduklarını varsayma. status=no_readable_data veya unavailable kaynaklardan veri uydurma. Hangi kaynağın hangi bilgiyi desteklediğini gerekçende belirt.
+Koşular: ${jsonEncode(races)}\nTek web kaynağı Ganyan Canavarı'ndan alınan sayfa içeriği ve doğrulama durumu: ${jsonEncode(research)}
+Yalnızca Ganyan Canavarı kaynağını incele. Yalnızca status=verified olan kaynakların bugünkü tarih/hipodrom/at bilgilerini doğrulanmış kabul et. status=unverified içerikleri ek görüş/istatistik olarak değerlendir; güncel yarış verisi olduklarını varsayma. status=no_readable_data veya unavailable kaynaklardan veri uydurma. Hangi kaynağın hangi bilgiyi desteklediğini gerekçende belirt.
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
     print('[gemini] prompt_chars=${prompt.length} verified_sources=$verifiedSources readable_sources=$readableSources total_sources=${research.length}');
