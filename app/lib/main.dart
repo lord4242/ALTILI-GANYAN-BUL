@@ -460,7 +460,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Altı kaynak ve Gemini doğrudan sorgulanıyor...'; });
     try{
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
-      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research);
+      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research,maxBudgetTL:budget);
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
       setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='read').length}/6 kaynak doğrulandı.';analyzingAllRaces=false; });
     }catch(error){
@@ -513,7 +513,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
             ? 'Program verisi alındı'
             : 'Doğrudan TJK bağlantısı bekleniyor';
     const List<String> comparisonSources = <String>[
-      'Puanlı Bülten', 'Beygir', 'Hipodrom', 'Altılı Ganyan', 'Bilyoner', 'TJK Bülten',
+      'Fanatik Hipodrom', 'Puanlı Altılı Bülten', 'eBayi',
+      'İstinye Ganyan', 'Altılı Ganyan', 'Hipodrom Hazır Kuponlar',
     ];
 
     Widget sourceRow(String name, String status, {bool primary = false}) {
@@ -843,7 +844,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     _saveActiveSelections();setState(() { generatingCoupon=true;_couponGenerationCount++; });
     try{
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
-      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:scenario,research:research);
+      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:scenario,research:research,maxBudgetTL:budget);
       final generated=<Set<int>>[];
       for(var i=0;i<6;i++){
         final numbers=(picks[i]['horses'] as List).map((h)=>(h as Map)['number'] as int).toSet();
