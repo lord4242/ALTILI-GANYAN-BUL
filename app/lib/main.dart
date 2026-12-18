@@ -1602,3 +1602,5 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
 }
+
+extension _MainFirstOrNull<T> on Iterable<T> { T? get firstOrNull => isEmpty ? null : first; }
