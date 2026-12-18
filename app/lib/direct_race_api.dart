@@ -251,10 +251,10 @@ class DirectRaceApi {
           return {...source, 'status':'unavailable', 'error':'HTTP ${response.statusCode}'};
         }
         final text = html_parser.parse(response.body).body?.text ?? '';
-        final normalized = text.toLocaleLowerCase();
-        final matched = names.where((name) => normalized.contains(name.toLocaleLowerCase())).length;
+        final normalized = text.toLowerCase();
+        final matched = names.where((name) => normalized.contains(name.toLowerCase())).length;
         final verified = text.contains(dateText) &&
-            normalized.contains(venue.toLocaleLowerCase()) && matched >= 2;
+            normalized.contains(venue.toLowerCase()) && matched >= 2;
         return {
           ...source,
           'status': verified ? 'read' : 'stale_or_unmatched',
