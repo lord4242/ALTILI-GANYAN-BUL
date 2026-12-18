@@ -260,7 +260,7 @@ class DirectRaceApi {
         final html = utf8.decode(response.bodyBytes, allowMalformed: true);
         final document = html_parser.parse(html);
         document.querySelectorAll('script,style,noscript').forEach((e) => e.remove());
-        final text = document.body?.text.replaceAll(RegExp(r'\\s+'), ' ').trim() ?? '';
+        final text = document.body?.text.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
         final normalized = text.toLowerCase();
         final matched = names.where((name) => normalized.contains(name.toLowerCase())).length;
         final isYenibeygir = source['id'] == 'yenibeygir';
