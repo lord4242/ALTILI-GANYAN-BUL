@@ -460,7 +460,10 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       if (mounted) setState(() { loadingRaces = false; });
       return;
     }
-    final venue = venues.where((v) => v['id'].toString() == venueId).firstOrNull;
+    Map<String, dynamic>? venue;
+    for (final candidate in venues) {
+      if (candidate['id'].toString() == venueId) { venue = candidate; break; }
+    }
     if (venue == null) {
       if (mounted) setState(() {
         loadingRaces = false;
