@@ -9,6 +9,7 @@ class DirectRaceApi {
   DirectRaceApi({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
+  bool get hasGeminiKey => _geminiKey.isNotEmpty;
   static const String _dailyData =
       'https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami';
   static const String _dailyPage =
