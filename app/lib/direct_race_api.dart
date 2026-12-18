@@ -3,106 +3,93 @@ import 'dart:convert';
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
-/// Direct client adapters for the official TJK programme and Gemini.
-/// No Worker endpoint is used by these methods.
+/// The existing Worker is the sole TJK transport; Gemini calls remain injectable.
 class DirectRaceApi {
-  DirectRaceApi({http.Client? client, String? geminiApiKey})
+  DirectRaceApi({http.Client? client, String? geminiApiKey, String workerBaseUrl = defaultWorkerBaseUrl})
       : _client = client ?? http.Client(),
         _geminiKey = geminiApiKey ??
-            const String.fromEnvironment('GEMINI_API_KEY');
+            const String.fromEnvironment('GEMINI_API_KEY'),
+        _workerBaseUrl = workerBaseUrl;
+
+  static const String defaultWorkerBaseUrl =
+      'https://altili-ganyan-bul.iselbisecim.workers.dev';
+  final String _workerBaseUrl;
+  Uri _workerRacesUri(String date, [String? venueId]) =>
+      Uri.parse('$_workerBaseUrl/api/races').replace(queryParameters: {
+        'date': date,
+        if (venueId != null) 'venueId': venueId,
+      });
 
   final http.Client _client;
   final String _geminiKey;
   bool get hasGeminiKey => _geminiKey.isNotEmpty;
-  static const String _dailyData =
-      'https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami';
-  // Production key is supplied at build time via --dart-define=GEMINI_API_KEY.
+  // Production Gemini key is supplied separately at build/runtime.
   // Tests inject a fake key and intercept HTTP; no real Gemini request is sent.
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
 
   Map<String, String> get _headers => const {
-        'Accept': 'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8',
+        'Accept': 'application/json',
         'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.7',
-        'User-Agent':
-            'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
-        'Referer': 'https://www.tjk.org/',
       };
 
-  String _tjkDate(String isoDate) {
-    final parts = isoDate.split('-');
-    if (parts.length != 3) throw const FormatException('Tarih YYYY-AA-GG olmalı.');
-    return '${parts[2]}/${parts[1]}/${parts[0]}';
+  Map<String, dynamic> _decodeWorkerResponse(http.Response response, String operation) {
+    if (response.statusCode != 200) {
+      String detail = 'HTTP ${response.statusCode}';
+      try {
+        final body = jsonDecode(response.body) as Map<String, dynamic>;
+        detail = body['message']?.toString() ?? body['error']?.toString() ?? detail;
+      } catch (_) { /* Keep the bounded HTTP status detail. */ }
+      throw Exception('Worker üzerinden TJK $operation alınamadı: $detail');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['ok'] != true) {
+      throw Exception('Worker TJK $operation yanıtı doğrulanamadı.');
+    }
+    return decoded;
   }
 
   Future<List<Map<String, dynamic>>> fetchVenues(String isoDate) async {
-    final uri = Uri.parse(_dailyData).replace(queryParameters: {
-      'QueryParameter_Tarih': _tjkDate(isoDate),
-    });
-    final response = await _client.get(uri, headers: _headers).timeout(
-          const Duration(seconds: 30),
-        );
-    if (response.statusCode != 200) {
-      throw Exception('TJK yarış merkezi isteği HTTP ${response.statusCode}');
+    final response = await _client.get(_workerRacesUri(isoDate), headers: _headers)
+        .timeout(const Duration(seconds: 35));
+    final payload = _decodeWorkerResponse(response, 'yarış merkezi');
+    final rows = payload['venues'];
+    if (rows is! List || rows.isEmpty) {
+      throw Exception('Worker yanıtında TJK yarış merkezi bulunamadı.');
     }
-    final document = html_parser.parse(response.body);
-    final found = <String, Map<String, dynamic>>{};
-    for (final anchor in document.querySelectorAll('a[href]')) {
-      final href = anchor.attributes['href'];
-      if (href == null || href.isEmpty) continue;
-      final target = uri.resolve(href);
-      final id = target.queryParameters['SehirId']?.trim();
-      final name = (target.queryParameters['SehirAdi'] ?? anchor.text).trim();
-      if (id == null || id.isEmpty || name.isEmpty) continue;
-      final venueUri = target.replace(queryParameters: {
-        ...target.queryParameters,
-        'Era': 'today',
-        'QueryParameter_Tarih': _tjkDate(isoDate),
-      });
-      found[id] = {'id': id, 'name': name, 'url': venueUri.toString()};
-    }
-    if (found.isEmpty) {
-      throw Exception('TJK yanıtında tarihli yarış merkezi bağlantısı bulunamadı.');
-    }
-    return found.values.toList();
+    return rows.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList();
   }
 
   Future<Map<String, dynamic>> fetchMeeting(
     String isoDate,
     Map<String, dynamic> venue,
   ) async {
-    final rawUrl = venue['url']?.toString();
-    if (rawUrl == null || rawUrl.isEmpty) {
-      throw Exception('TJK yarış merkezi adresi eksik.');
+    final venueId = venue['id']?.toString();
+    if (venueId == null || venueId.isEmpty) {
+      throw Exception('TJK yarış merkezi kimliği eksik.');
     }
-    final response = await _client.get(Uri.parse(rawUrl), headers: _headers).timeout(
-          const Duration(seconds: 35),
-        );
-    if (response.statusCode != 200) {
-      throw Exception('TJK koşu programı HTTP ${response.statusCode}');
+    final response = await _client.get(_workerRacesUri(isoDate, venueId), headers: _headers)
+        .timeout(const Duration(seconds: 60));
+    final payload = _decodeWorkerResponse(response, 'koşu programı');
+    final racesRaw = payload['races'];
+    if (racesRaw is! List || racesRaw.isEmpty) {
+      throw Exception('Worker TJK programında doğrulanmış koşu/at listesi bulunamadı.');
     }
-    final races = _parseRaces(response.body);
-    if (races.isEmpty) {
-      throw Exception('TJK sayfası alındı ancak koşu/at tablosu ayrıştırılamadı.');
+    final races = racesRaw.whereType<Map>()
+        .map((race) => Map<String, dynamic>.from(race))
+        .toList();
+    if (races.any((race) => race['runners'] is! List || (race['runners'] as List).isEmpty)) {
+      throw Exception('Worker TJK programında at listesi eksik; veri kullanılmadı.');
     }
-    final pools = <Map<String, dynamic>>[];
-    for (final poolNumber in [1, 2]) {
-      final first = poolNumber == 1 ? 1 : 7;
-      final legs = races.where((r) => r['sixliNumber'] == poolNumber).toList()
-        ..sort((a, b) => (a['number'] as int).compareTo(b['number'] as int));
-      if (legs.length == 6 &&
-          legs.asMap().entries.every((e) =>
-              e.value['number'] == first + e.key &&
-              (e.value['runners'] as List).isNotEmpty)) {
-        pools.add({'sixliNumber': poolNumber, 'races': legs});
-      }
-    }
+    final poolsRaw = payload['sixliPools'];
+    final pools = poolsRaw is List
+        ? poolsRaw.whereType<Map>().map((pool) => Map<String, dynamic>.from(pool)).toList()
+        : <Map<String, dynamic>>[];
     return {
       'races': races,
       'sixliPools': pools,
-      'runnerCount': races.fold<int>(
-        0,
-        (sum, race) => sum + (race['runners'] as List).length,
+      'runnerCount': payload['runnerCount'] ?? races.fold<int>(
+        0, (sum, race) => sum + (race['runners'] as List).length,
       ),
     };
   }
