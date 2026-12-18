@@ -628,9 +628,9 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
               flex: 6,
               child: Text(
                 name,
-                maxLines: 2,
+                maxLines: 1,
+                softWrap: false,
                 overflow: TextOverflow.ellipsis,
-                softWrap: true,
                 style: TextStyle(
                   color: primary ? goldBright : Colors.white,
                   fontSize: 12,
@@ -640,13 +640,14 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
             ),
             const SizedBox(width: 8),
             Flexible(
-              flex: 5,
+              flex: 4,
               child: Align(
                 alignment: Alignment.centerRight,
                 child: Text(
                   status,
                   textAlign: TextAlign.end,
-                  maxLines: 2,
+                  maxLines: 1,
+                  softWrap: false,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white60, fontSize: 10),
                 ),
@@ -673,27 +674,40 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
             borderRadius: BorderRadius.circular(8),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  const Expanded(
-                    child: Text(
-                      'VERİ KAYNAKLARI',
-                      style: TextStyle(
-                        color: gold,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
+                  Row(
+                    children: <Widget>[
+                      const Expanded(
+                        child: Text(
+                          'VERİ KAYNAKLARI',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: gold,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        _sourcesExpanded ? Icons.expand_less : Icons.expand_more,
+                        color: gold,
+                        size: 20,
+                      ),
+                    ],
                   ),
-                  Text(
+                  const SizedBox(height: 2),
+                  const Text(
                     'Kaynaklar: TJK + 6 · Beklemede',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.end,
                     style: TextStyle(color: Colors.white60, fontSize: 10),
-                  ),
-                  const SizedBox(width: 5),
-                  Icon(
-                    _sourcesExpanded ? Icons.expand_less : Icons.expand_more,
-                    color: gold,
-                    size: 20,
                   ),
                 ],
               ),
