@@ -293,218 +293,35 @@ async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
 }
 
 async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: string): Promise<Venue[]> {
-  // getTjkVenuesUncached receives TJK's dd/MM/yyyy date, not the API's ISO date.
-  // Accept both forms because this helper may also be called independently.
-  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-  const tjkMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(date);
-  const year = isoMatch?.[1] ?? tjkMatch?.[3];
-  const month = isoMatch?.[2] ?? tjkMatch?.[2];
-  const day = isoMatch?.[3] ?? tjkMatch?.[1];
-  if (!year || !month || !day) return [];
-  const compactDate = year + "-" + month + "-" + day;
-  const compactResmiDate = year + month + day;
-  const fileDate = day + "." + month + "." + year;
-  // Official TJK PDF archive. TJK's CDN may reject byte-range probes;
-  // use a normal GET and inspect only headers before cancelling the body.
-  // No fixed venue list: today's meetings must come from the date-specific
-  // official TJK programme pages, which also include changing overseas cards.
-  // The CDN archive has no dependable public index for dynamic enumeration.
-  return [];
-  const probeErrors: string[] = [];
-  const found = await Promise.all(domesticTracks.map(async name => {
-    const safeName = encodeURIComponent(name);
-    // Current official TJK archive path (confirmed on live 2026 programme PDFs).
-    // Keep the older PDF/PDFOzet archive paths as compatibility fallbacks.
-    // Prefer the complete daily-program archive. The newer resmiprogram
-    // endpoint can return a cover/summary PDF whose text layer does not contain
-    // the runner tables; accepting it first produced a false "valid PDF" venue
-    // with zero races and hid the complete official card in the older archive.
-    const archiveBase = "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + compactDate + "/";
-    const variants = [
-      archiveBase + "PDF/GunlukYarisProgrami/" + fileDate + "-" + safeName + "-GunlukYarisProgrami-TR.pdf",
-      archiveBase + "PDFOzet/GunlukYarisProgrami/" + fileDate + "-" + safeName + "-GunlukYarisProgrami-TR.pdf",
-      "https://medya-cdn.tjk.org/resmiprogram/" + year + "/" +
-        compactResmiDate + "-resmi-program-" + safeName + ".pdf",
-    ];
-    for (const pdfUrl of variants) {
-      try {
-        const response = await fetch(pdfUrl, {
-          headers: {
-            Accept: "application/pdf,*/*",
-            "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
-            Referer: "https://www.tjk.org/",
-          },
-          signal: AbortSignal.timeout(12000),
-        });
-        const contentType = response.headers.get("content-type") || "";
-        if (response.status === 200) {
-          // Verify the actual PDF bytes; CDN MIME and length headers are not reliable.
-          const bytes = new Uint8Array(await response.arrayBuffer());
-          const signature = new TextDecoder("latin1").decode(bytes.slice(0, 1024));
-          if (bytes.length > 1000 && /%PDF-[0-9.]+/.test(signature)) {
-            return {
-              name,
-              id: "TJK-CDN-" + fileDate + "-" + name.toLocaleUpperCase("tr-TR").replace(/[^A-Z0-9]+/g, "-"),
-              url: pdfUrl,
-              programPdfUrl: pdfUrl,
-            } satisfies Venue;
-          }
-          probeErrors.push(name + " HTTP 200 but not PDF (" + bytes.length + " bytes; " + contentType + ") " + pdfUrl);
-          continue;
-        }
-        try { await response.body?.cancel(); } catch { /* Ignore response cleanup errors. */ }
-        probeErrors.push(name + " HTTP " + response.status + " " + contentType + " " + pdfUrl);
-      } catch (error) {
-        probeErrors.push(name + " " + (error instanceof Error ? error.name + ": " + error.message : String(error)));
-      }
-    }
-    return null;
-  }));
-  const venues = found.filter((venue): venue is Venue => venue !== null);
-  if (!venues.length && probeErrors.length) {
-    throw new Error("TJK PDF CDN erişim teşhisi: " + probeErrors.slice(0, 12).join(" | "));
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("INVALID_TJK_DATE: " + date);
+  if (!dailyProgramHtml || dailyProgramHtml.length < 1000) {
+    throw new Error("OFFICIAL_CDN_UNAVAILABLE: no date-matched official daily HTML/JSON payload was supplied to the dynamic venue extractor.");
   }
-  return venues;
+  const [year, month, day] = isoDate.split("-");
+  const tjkDate = day + "/" + month + "/" + year;
+  const found = new Map<string, Venue>();
+  const anchorPattern = /<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+  for (const match of dailyProgramHtml.matchAll(anchorPattern)) {
+    try {
+      const href = match[1].replace(/&amp;/gi, "&");
+      const target = new URL(href, "https://www.tjk.org");
+      const id = target.searchParams.get("SehirId")?.trim();
+      const name = target.searchParams.get("SehirAdi")?.trim() || cleanCell(match[2]).trim();
+      if (!id || !name) continue;
+      target.searchParams.set("Era", "today");
+      target.searchParams.set("QueryParameter_Tarih", tjkDate);
+      found.set(id, { id, name, url: target.toString() });
+    } catch { /* Ignore malformed links in the supplied official payload. */ }
+  }
+  if (!found.size) throw new Error("OFFICIAL_CDN_NO_VENUES: date-matched official payload contained no valid SehirId/SehirAdi links.");
+  return [...found.values()];
 }
 
-async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
-  // Deliberately disabled: the production Worker must not hammer TJK when
-  // upstream returns 429/503. A permissioned external sync must populate D1.
-  // This function remains as the explicit uncached boundary for that future path.
-  throw new Error("BLOCKED_NO_D1_BINDING: direct TJK fetch is disabled; waiting for verified D1 sync.");
-  /*
-  // Fetch TJK's first-party daily programme mirrors concurrently. The old
-  // sequential 3 x 12s fallback exceeded the mobile app's initial request
-  // window before it could even show the venue selector.
-  const dailyPages = [
-    // TJK's canonical daily programme page publishes both Turkish and
-    // overseas meeting links (e.g. Chantilly, Fairview, Gulfstream, Woodbine).
-    "https://www.tjk.org/TR/Kurumsal/Info/Page/GunlukYarisProgrami",
-    "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
-    "https://www.tjk.org/TR/Yetistiricilik/Info/Page/GunlukYarisProgrami",
-    "https://www.tjk.org/TR/map/Info/Page/GunlukYarisProgrami",
-  ];
-  const [year, month, day] = date.split("-");
-  const tjkDate = year && month && day ? `${day}/${month}/${year}` : date;
-  const diagnostics: string[] = [];
-  const successfulPages = new Map<string, string>();
-  const fetchDailyPage = async (page: string, attempt: number): Promise<void> => {
-    try {
-      const dailyUrl = new URL(page);
-      dailyUrl.searchParams.set("Era", "today");
-      dailyUrl.searchParams.set("QueryParameter_Tarih", tjkDate);
-      const response = await fetch(dailyUrl.toString(), {
-        headers: {
-          Accept: "text/html,application/xhtml+xml",
-          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
-          "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.8",
-          Referer: "https://www.tjk.org/",
-          "Cache-Control": "no-cache",
-        },
-        // TJK sometimes takes longer than seven seconds to answer from edge locations.
-        signal: AbortSignal.timeout(15000),
-        // Bypass the previous forced edge cache so runner data is fetched afresh from TJK.
-      });
-      const contentType = response.headers.get("content-type") || "";
-      if (!response.ok) {
-        diagnostics.push(`attempt ${attempt}: HTTP ${response.status}; redirected=${response.redirected}; final=${response.url}; type=${contentType}; ${new URL(page).pathname}`);
-        return;
-      }
-      const html = await response.text();
-      const anchorCount = (html.match(/<a\\b/gi) || []).length;
-      const venueIdCount = (html.match(/SehirId/gi) || []).length;
-      const raceWordCount = (html.match(/koşu|yaris|race|hipodrom/gi) || []).length;
-      diagnostics.push(`attempt ${attempt}: HTTP ${response.status}; redirected=${response.redirected}; final=${response.url}; type=${contentType}; bytes=${html.length}; anchors=${anchorCount}; SehirId=${venueIdCount}; raceWords=${raceWordCount}`);
-      if (html.length > 1000) successfulPages.set(page, html);
-      else diagnostics.push(`short-body-preview=${html.slice(0, 260).replace(/\\s+/g, " ")}`);
-    } catch (error) {
-      const detail = error instanceof Error ? error.name + ": " + error.message : String(error);
-      diagnostics.push(`attempt ${attempt}: ${detail.slice(0, 180)} ${new URL(page).pathname}`);
-    }
-  };
-
-  // TJK rate-limits bursts from edge workers. Query the canonical daily
-  // programme first, then try mirrors sequentially only when needed; avoid
-  // four simultaneous requests followed by another simultaneous retry.
-  await fetchDailyPage(dailyPages[1], 1);
-  if (!successfulPages.size) {
-    await new Promise(resolve => setTimeout(resolve, 1800));
-    await fetchDailyPage(dailyPages[1], 2);
-  }
-  if (!successfulPages.size) {
-    for (const page of dailyPages.filter(item => item !== dailyPages[1])) {
-      await new Promise(resolve => setTimeout(resolve, 900));
-      await fetchDailyPage(page, 1);
-      if (successfulPages.size) break;
-    }
-  }
-  const candidates = [...successfulPages.values()];
-  // Merge every official TJK mirror. Choosing only the first non-empty
-  // page can hide foreign and late-night meetings present on other mirrors.
-  const htmlPages = candidates.filter(candidate => candidate.length > 1000);
-  if (!htmlPages.length) {
-    const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
-    if (cdnVenues.length) return cdnVenues;
-    throw new Error("TJK ana sayfaları ve resmî CDN program PDF'leri alınamadı. Kaynak teşhisi: " + diagnostics.join(" | "));
-  }
-
-  const found = new Map<string, Venue>();
-  // Match all TJK city links, including overseas venues and alternate mirrors. Overseas meeting hrefs are not guaranteed
-  // to contain the daily-program filename or a Turkish anchor label.
-  const anchorPattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  for (const html of htmlPages) {
-    for (const match of html.matchAll(anchorPattern)) {
-      const href = match[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'");
-      try {
-        const target = new URL(href, "https://www.tjk.org");
-        // TJK mirrors do not always expose the venue route under /Info/Sehir/.
-        // Treat the first-party SehirId query parameter as the stable identifier
-        // and accept it regardless of the path casing/route used by that mirror.
-        const id = target.searchParams.get("SehirId")?.trim();
-        const name = target.searchParams.get("SehirAdi")?.trim() || cleanCell(match[2]).trim();
-        if (!name || !id) continue;
-        target.searchParams.set("Era", "today");
-        target.searchParams.set("QueryParameter_Tarih", tjkDate);
-        const domesticTrackNames = new Set([
-          "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
-          "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
-        ]);
-        const [dateDay, dateMonth, dateYear] = tjkDate.split("/");
-        const directPdfUrl = domesticTrackNames.has(name) && dateYear && dateMonth && dateDay
-          ? "https://medya-cdn.tjk.org/resmiprogram/" + dateYear + "/" +
-            dateYear + dateMonth + dateDay + "-resmi-program-" + encodeURIComponent(name) + ".pdf"
-          : undefined;
-        found.set(id, { name, id, url: target.toString(), ...(directPdfUrl ? { programPdfUrl: directPdfUrl } : {}) });
-      } catch { /* Ignore malformed TJK links. */ }
-    }
-  }
-  // Always merge the official PDF archive, not only when HTML has zero links.
-  // TJK mirrors can expose overseas/partial venue links while omitting domestic
-  // tracks; returning that partial list silently hides today's Turkish meetings.
-  try {
-    const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
-    for (const venue of cdnVenues) {
-      const duplicate = [...found.values()].some(item =>
-        item.name.toLocaleLowerCase("tr-TR") === venue.name.toLocaleLowerCase("tr-TR"));
-      if (!duplicate) found.set(venue.id, venue);
-    }
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    diagnostics.push("CDN PDF archive: " + detail.slice(0, 1800));
-  }
-  if (found.size === 0) {
-    const snippets = htmlPages.map((html, index) => {
-      const needles = ["SehirId", "SehirAdi", "GunlukYarisProgrami", "foreign", "yurtdisi", "YurtDisi"];
-      const excerpts = needles.flatMap(needle => {
-        const at = html.toLocaleLowerCase("tr-TR").indexOf(needle.toLocaleLowerCase("tr-TR"));
-        return at >= 0 ? [needle + "@" + at + ":" + html.slice(Math.max(0, at - 180), Math.min(html.length, at + 420)).replace(/\\s+/g, " ")] : [];
-      });
-      return "page" + index + " excerpts=[" + excerpts.join(" || ") + "]";
-    });
-    throw new Error("TJK sayfaları HTTP ile alındı fakat hipodrom bağlantısı ayrıştırılamadı. Kaynak teşhisi: " + diagnostics.join(" | ") + " | " + snippets.join(" | "));
-  }
-  return [...found.values()];
-  */
+async function getTjkVenuesUncached(_date: string): Promise<Venue[]> {
+  // Direct TJK network access from the Worker is disabled. A verified external
+  // sync must write a date-matched programme snapshot to a configured D1 store.
+  throw new Error("BLOCKED_NO_D1_BINDING: direct TJK fetch disabled; no synthetic venues were created.");
 }
 
 type Runner = {
@@ -1421,7 +1238,7 @@ export default {
     }
 
     if (path === "/health") return request.method === "GET"
-      ? json({ ok: true, service: "altili-ganyan-bul", status: "healthy", timestamp: new Date().toISOString() })
+      ? json({ ok: true, service: "altili-ganyan-bul", status: "healthy", d1BindingConfigured: Boolean(env.DB), d1Status: env.DB ? "D1_BINDING_PRESENT_BUT_STORE_NOT_CONFIGURED" : "BLOCKED_NO_D1_BINDING", diagnostics: { cacheHit: null, attempts: [] }, timestamp: new Date().toISOString() })
       : json({ ok: false, error: "Method not allowed" }, 405);
 
     if (path === "/api/ai-check") {
@@ -1633,7 +1450,8 @@ export default {
           message: races.length ? "Yarış programı sayfası tarandı; ayrıştırılabilen koşular döndürüldü." : "Yarış merkezi bulundu ancak TJK sayfasından yapılandırılmış koşu/at tablosu okunamadı.",
         });
       } catch (error) {
-        return json({ ok: false, source: "TJK", date: isoDate, error: "TJK_PUBLIC_PROGRAM_UNAVAILABLE", message: error instanceof Error ? error.message : "TJK programı okunamadı." }, 503);
+        const code = (error as Error & { code?: string })?.code || (error instanceof Error && error.message.includes("BLOCKED_NO_D1_BINDING") ? "BLOCKED_NO_D1_BINDING" : "TJK_PUBLIC_PROGRAM_UNAVAILABLE");
+        return json({ ok: false, source: "TJK", date: isoDate, error: code, message: error instanceof Error ? error.message : "TJK programı okunamadı.", diagnostics: { status: code, cacheHit: false, attempts: [], d1BindingConfigured: Boolean(env.DB) } }, 503);
       }
     }
 
@@ -1705,7 +1523,8 @@ export default {
           analyses,
         });
       } catch (error) {
-        return json({ ok: false, error: "RACE_ANALYSIS_FAILED", message: error instanceof Error ? error.message : "Koşu analizi başarısız." }, 503);
+        const code = (error as Error & { code?: string })?.code || (error instanceof Error && error.message.includes("BLOCKED_NO_D1_BINDING") ? "BLOCKED_NO_D1_BINDING" : "RACE_ANALYSIS_FAILED");
+        return json({ ok: false, error: code, message: error instanceof Error ? error.message : "Koşu analizi başarısız.", diagnostics: { status: code, cacheHit: false, attempts: [], d1BindingConfigured: Boolean(env.DB) } }, 503);
       }
     }
 
@@ -1894,7 +1713,8 @@ export default {
           budget: body.budget,
         });
       } catch (error) {
-        return json({ ok: false, error: "COUPON_PIPELINE_FAILED", message: error instanceof Error ? error.message : "Kupon analizi başarısız." }, 503);
+        const code = (error as Error & { code?: string })?.code || (error instanceof Error && error.message.includes("BLOCKED_NO_D1_BINDING") ? "BLOCKED_NO_D1_BINDING" : "COUPON_PIPELINE_FAILED");
+        return json({ ok: false, error: code, generated: false, message: error instanceof Error ? error.message : "Kupon analizi başarısız.", diagnostics: { status: code, cacheHit: false, attempts: [], d1BindingConfigured: Boolean(env.DB), e2e: "BLOCKED_NO_D1_BINDING" } }, 503);
       }
     }
     return json({ ok: false, error: "Not found", routes: ["/health", "/api/status", "/api/ai-check", "/api/races", "/api/analyze-races", "/coupon"] }, 404);
