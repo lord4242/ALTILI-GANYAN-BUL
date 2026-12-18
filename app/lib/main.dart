@@ -462,7 +462,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
       final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research,maxBudgetTL:budget);
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
-      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='read').length}/${DirectRaceApi.comparisonSources.length} kaynak doğrulandı.';analyzingAllRaces=false; });
+      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='verified').length}/${DirectRaceApi.comparisonSources.length} kaynak doğrulandı, ${research.where((s)=>s['status']=='unverified').length} kaynağın içeriği ek analiz için gönderildi.';analyzingAllRaces=false; });
     }catch(error){
       if(!mounted||requestId!=_analysisRequestId)return;
       setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error';analyzingAllRaces=false; });
