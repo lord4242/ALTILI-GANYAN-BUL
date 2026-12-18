@@ -1,3 +1,4 @@
+// Deploy trigger: ensure the sequential TJK fetch fix is deployed.
 import { extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
 export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
