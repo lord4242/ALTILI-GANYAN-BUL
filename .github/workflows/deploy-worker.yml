@@ -72,7 +72,9 @@ jobs:
             if [[ "$VENUE_NAME" =~ (ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Katar|Bahreyn|Suudi Arabistan|Hong\ Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$ ]]; then
               continue
             fi
-            curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/test-races.json || continue
+            HTTP="$(curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/test-races.json -w "%{http_code}" || true)"
+            if [ "$HTTP" != "200" ]; then echo "RACE_CARD_FAIL $VENUE_NAME HTTP=$HTTP"; head -c 1200 /tmp/test-races.json || true; continue; fi
+            node -e 'const x=require("/tmp/test-races.json");console.log("RACE_CARD_DIAG",x.venue,"races",x.raceCount,"runners",x.runnerCount,"pools",JSON.stringify(x.sixliPools||[]),"markers",JSON.stringify((x.races||[]).map(r=>({n:r.number,sixli:r.sixliNumber,evidence:r.sixliEvidence}))));'
             if node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));if(!x.ok||!pools.length)process.exit(1);console.log("Doğrulanmış altılı:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(","))'; then
               TEST_VENUE_ID="$VENUE_ID"
               TEST_VENUE_NAME="$VENUE_NAME"
