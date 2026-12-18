@@ -534,14 +534,9 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         ? 'Yükleniyor'
         : tjkAvailable
             ? 'Program verisi alındı'
-            : 'Beklemede · D1 bağlantısı gerekli';
+            : 'Doğrudan TJK bağlantısı bekleniyor';
     const List<String> comparisonSources = <String>[
-      'Fanatik Hipodrom',
-      'Puanlı Altılı Bülten',
-      'eBayi',
-      'İstinye Ganyan',
-      'Altılı Ganyan',
-      'Hipodrom Hazır Kuponlar',
+      'Puanlı Bülten', 'Beygir', 'Hipodrom', 'Altılı Ganyan', 'Bilyoner', 'TJK Bülten',
     ];
 
     Widget sourceRow(String name, String status, {bool primary = false}) {
