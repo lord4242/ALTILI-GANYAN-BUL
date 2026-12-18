@@ -10,6 +10,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http: ^1.2.2
+  html: ^0.15.6
   url_launcher: ^6.3.1
   shared_preferences: ^2.3.2
 dev_dependencies:
