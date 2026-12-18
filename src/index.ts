@@ -237,7 +237,7 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   // HTML may contain a partial card (or no runner rows at all). Always try
   // the official programme PDF when fewer than six races were parsed or a
   // complete sixli could not be reconstructed.
-  if (races.length < 6 || completeSixliCount(races) < 2) {
+  if (venue.programPdfUrl || races.length < 6 || completeSixliCount(races) < 2) {
     const enriched = venue.programPdfUrl ? venue : await enrichVenueProgram(venue);
     const fetchedPdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
     if (fetchedPdfRaces.length > pdfRaces.length) pdfRaces = fetchedPdfRaces;
@@ -258,6 +258,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null;
   upcomingRaceCount: number; hasSixliProgram: boolean; raceCount: number;
   runnerCount: number; dataError?: string;
+  diagnostics: { comparison: RaceSourceComparison };
   raceSummary: Array<{ number: number; runners: number; sixliNumber: number | null; sixliEvidence: string[] }>;
 }> {
   try {
@@ -280,6 +281,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       hasSixliProgram: completeSixliCount(races) > 0,
       raceCount: races.length,
       runnerCount: races.reduce((total, race) => total + race.runners.length, 0),
+      diagnostics: { comparison: raceSourceComparisons.get(raceSourceComparisonKey(enriched)) ?? buildRaceSourceComparison(races, []) },
       raceSummary: races.map(race => ({
         number: race.number, runners: race.runners.length, sixliNumber: race.sixliNumber ?? null,
         sixliEvidence: (race.sixliEvidence || []).slice(0, 2),
@@ -293,6 +295,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       ...venue, hasUpcomingRaces: false, hasPastRaces: false, nextRaceTime: null,
       upcomingRaceCount: 0, hasSixliProgram: false, raceCount: 0, runnerCount: 0,
       raceSummary: [],
+      diagnostics: { comparison: raceSourceComparisons.get(raceSourceComparisonKey(venue)) ?? buildRaceSourceComparison([], []) },
       dataError: error instanceof Error ? error.message.slice(0, 700) : String(error).slice(0, 700),
     };
   }
@@ -1378,6 +1381,7 @@ export default {
               runnerCount: status.runnerCount, hasSixliProgram: status.hasSixliProgram,
               pdfUrl: status.programPdfUrl ?? null, dataError: status.dataError ?? null,
               races: status.raceSummary ?? null,
+              diagnostics: status.diagnostics,
             });
           }
           if (!eligibleVenues.length) {
@@ -1403,10 +1407,12 @@ export default {
         }
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
         let races: Race[] = [];
+        let comparison: RaceSourceComparison = buildRaceSourceComparison([], []);
         if (requestedId) {
           selected = [await enrichVenueProgram(selected[0])];
           try {
             races = await fetchVenueRaces(selected[0]);
+            comparison = raceSourceComparisons.get(raceSourceComparisonKey(selected[0])) ?? buildRaceSourceComparison(races, []);
             races = await inferSixliStartsWithGemini(env, isoDate, selected[0].name, races);
             if (!races.length) {
               let diagnostics: Record<string, unknown> = {
@@ -1497,6 +1503,7 @@ export default {
               races: poolRaces.length === 6 ? poolRaces : [] };
           }).filter(pool => pool.races.length === 6),
           sixliRaces: (() => { const i = races.findIndex(r => r.sixliStart); return i >= 0 ? races.slice(i, i + 6) : []; })(),
+          diagnostics: requestedId ? { comparison } : undefined,
           structuredDataAvailable: races.length > 0, predictionsEnabled: Boolean(env.GEMINI_API_KEY) && races.length > 0,
           programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
           message: races.length ? "Yarış programı sayfası tarandı; ayrıştırılabilen koşular döndürüldü." : "Yarış merkezi bulundu ancak TJK sayfasından yapılandırılmış koşu/at tablosu okunamadı.",
