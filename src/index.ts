@@ -107,6 +107,7 @@ export type RaceSourceComparison = {
   html: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number };
   pdf: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number };
   decision: string;
+  pdfError?: string | null;
 };
 
 function summarizeRaceSource(races: Race[]) {
@@ -238,11 +239,17 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   // the official programme PDF when fewer than six races were parsed or a
   // complete sixli could not be reconstructed.
   const enriched = await enrichVenueProgram(venue);
+  let pdfError: string | null = null;
   if (enriched.programPdfUrl || races.length < 6 || completeSixliCount(races) < 2) {
-    const fetchedPdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
-    if (fetchedPdfRaces.length > pdfRaces.length) pdfRaces = fetchedPdfRaces;
+    try {
+      const fetchedPdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
+      if (fetchedPdfRaces.length > pdfRaces.length) pdfRaces = fetchedPdfRaces;
+    } catch (error) {
+      pdfError = error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500);
+      console.warn("[tjk-pdf-comparison]", pdfError);
+    }
   }
-  const sourceComparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+  const sourceComparison = { ...buildRaceSourceComparison(htmlRaces, pdfRaces), pdfError };
   races = sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
   // Keep diagnostics out of public error messages; the API caller receives
   // a stable machine-readable failure instead of HTTP 200 with an empty card.
