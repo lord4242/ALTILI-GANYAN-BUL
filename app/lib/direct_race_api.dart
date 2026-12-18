@@ -313,7 +313,7 @@ class DirectRaceApi {
 
         final document = html_parser.parse(rawHtml);
         document.querySelectorAll('script,style,noscript').forEach((e) => e.remove());
-        final text = document.body?.text.replaceAll(RegExp(r'\\s+'), ' ').trim() ?? '';
+        final text = document.body?.text.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
         if (text.isEmpty || RegExp(r'^yükleniyor[.!… ]*$', caseSensitive: false).hasMatch(text)) {
           return {
             ...source,
