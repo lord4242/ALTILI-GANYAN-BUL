@@ -119,6 +119,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   bool analyzingAllRaces = false;
   String allRaceAnalysisMessage = "";
   List<Map<String, dynamic>> allRaceAnalyses = <Map<String, dynamic>>[];
+  List<Map<String, dynamic>> _comparisonSourceStatuses = <Map<String, dynamic>>[];
   int selectedSixliNumber = 1;
   String? selectedVenueId;
   // Keep each sixli's selections independently. Switching between the 1st
@@ -401,7 +402,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     ++_raceRequestId;
     _lastProgramRefreshAt = DateTime.now();
     final requestedDate = _isoDate(raceDate);
-    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'TJK resmi programı doğrudan alınıyor'; });
+    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; _comparisonSourceStatuses = <Map<String, dynamic>>[]; venuesMessage = 'TJK resmi programı doğrudan alınıyor'; });
     try {
       final rows = await _directApi.fetchVenues(requestedDate);
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
@@ -460,6 +461,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Ganyan Canavarı verisi Gemini için doğrulanıyor...'; });
     try{
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
+      if(!mounted||requestId!=_analysisRequestId)return;
+      setState(() { _comparisonSourceStatuses=research; });
       final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research,maxBudgetTL:budget);
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
       setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • Ganyan Canavarı: ${research.firstOrNull?['status'] ?? 'veri yok'}.';analyzingAllRaces=false; });
@@ -512,9 +515,18 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         : tjkAvailable
             ? 'Program verisi alındı'
             : 'Doğrudan TJK bağlantısı bekleniyor';
-    const List<String> comparisonSources = <String>[
-      'Ganyan Canavarı',
-    ];
+    final ganyan = _comparisonSourceStatuses.where(
+      (source) => source['id'] == 'ganyan_canavari',
+    ).firstOrNull;
+    final String ganyanStatus = ganyan == null
+        ? 'İkinci kaynak · henüz kontrol edilmedi'
+        : ganyan['status'] == 'verified'
+            ? 'İkincil veri doğrulandı'
+            : ganyan['status'] == 'unverified'
+                ? 'Sayfa alındı · içerik doğrulanmadı'
+                : ganyan['status'] == 'no_readable_data'
+                    ? 'Yarış verisi okunamadı'
+                    : 'İkinci kaynak erişilemiyor';
 
     Widget sourceRow(String name, String status, {bool primary = false}) {
       return Padding(
@@ -613,14 +625,12 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           ),
           if (_sourcesExpanded) ...<Widget>[
             const SizedBox(height: 5),
-            sourceRow('TJK · Program kaynağı', tjkStatus, primary: true),
+            sourceRow('1. TJK · Ana program kaynağı', tjkStatus, primary: true),
             const Divider(height: 10, color: borderCol),
-            ...comparisonSources.map(
-              (name) => sourceRow(name, 'Beklemede · veri yok'),
-            ),
+            sourceRow('2. Ganyan Canavarı', ganyanStatus),
             const SizedBox(height: 3),
             const Text(
-              'Gemini analizinde yalnızca Ganyan Canavarı ek kaynağı kullanılır.',
+              'TJK ana kaynaktır. Ganyan Canavarı yalnızca doğrulanırsa ikinci kaynak olarak eklenir; erişilemezse TJK verisiyle devam edilir.',
               style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.3),
             ),
           ],
@@ -843,6 +853,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     _saveActiveSelections();setState(() { generatingCoupon=true;_couponGenerationCount++; });
     try{
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
+      if(!mounted||requestId!=_couponRequestId)return;
+      setState(() { _comparisonSourceStatuses=research; });
       final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:scenario,research:research,maxBudgetTL:budget);
       final generated=<Set<int>>[];
       for(var i=0;i<6;i++){
