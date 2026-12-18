@@ -40,6 +40,15 @@ List<Map<String, dynamic>> _validPicks() => List.generate(
       },
     );
 
+List<Map<String, dynamic>> _verifiedResearch() => [
+      {
+        'id': 'fixture-source',
+        'name': 'Fixture source',
+        'status': 'verified',
+        'excerpt': '18.12.2026 Antalya At A At B',
+      },
+    ];
+
 void main() {
   group('Direct TJK transport', () {
     test('reads date-matched venue links directly from TJK', () async {
@@ -90,7 +99,7 @@ void main() {
         venue: 'Antalya',
         races: _races(),
         scenario: 'test',
-        research: const [],
+        research: _verifiedResearch(),
         maxBudgetTL: 100,
       );
 
