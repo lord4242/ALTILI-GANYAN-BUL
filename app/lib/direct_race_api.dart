@@ -205,7 +205,10 @@ class DirectRaceApi {
       if (pool == null) continue;
       final first = start['number'] as int;
       for (var offset = 0; offset < 6; offset++) {
-        final leg = races.where((r) => r['number'] == first + offset).firstOrNull;
+        Map<String, dynamic>? leg;
+        for (final candidate in races) {
+          if (candidate['number'] == first + offset) { leg = candidate; break; }
+        }
         if (leg == null || (leg['runners'] as List).isEmpty) break;
         leg['sixliNumber'] = pool;
       }
@@ -280,7 +283,7 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
             }))
         .timeout(const Duration(seconds: 70));
     if (response.statusCode != 200) {
-      throw Exception('Gemini API HTTP ${response.statusCode}: ${response.body.substring(0, response.body.length.clamp(0, 500))}');
+      throw Exception('Gemini API HTTP ${response.statusCode}: ${response.body.substring(0, response.body.length > 500 ? 500 : response.body.length)}');
     }
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;
     final text = (((decoded['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'];
