@@ -392,12 +392,20 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
     }
   };
 
-  // First pass queries all official TJK page variants in parallel. Retry only
-  // failed variants once, preserving successful pages and their meeting links.
-  await Promise.all(dailyPages.map(page => fetchDailyPage(page, 1)));
-  const failedPages = dailyPages.filter(page => !successfulPages.has(page));
-  if (failedPages.length) {
-    await Promise.all(failedPages.map(page => fetchDailyPage(page, 2)));
+  // TJK rate-limits bursts from edge workers. Query the canonical daily
+  // programme first, then try mirrors sequentially only when needed; avoid
+  // four simultaneous requests followed by another simultaneous retry.
+  await fetchDailyPage(dailyPages[1], 1);
+  if (!successfulPages.size) {
+    await new Promise(resolve => setTimeout(resolve, 1800));
+    await fetchDailyPage(dailyPages[1], 2);
+  }
+  if (!successfulPages.size) {
+    for (const page of dailyPages.filter(item => item !== dailyPages[1])) {
+      await new Promise(resolve => setTimeout(resolve, 900));
+      await fetchDailyPage(page, 1);
+      if (successfulPages.size) break;
+    }
   }
   const candidates = [...successfulPages.values()];
   // Merge every official TJK mirror. Choosing only the first non-empty
