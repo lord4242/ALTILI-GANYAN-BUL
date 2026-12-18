@@ -142,6 +142,7 @@ void main() {
           http.Response(
             '<html><body>18.12.2026 Antalya At A At B Yarış Programı</body></html>',
             200,
+            headers: {'content-type': 'text/html; charset=utf-8'},
           )));
       addTearDown(api.close);
 
