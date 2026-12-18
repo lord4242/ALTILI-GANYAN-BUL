@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 /// eBayi is read directly by the Android/iOS client. No intermediary backend,
@@ -265,11 +264,12 @@ class DirectRaceApi {
       throw Exception('Kaynak verisi eksik: eBayi içeriği tarih, hipodrom ve at bilgileriyle doğrulanmadan Gemini kupon üretemez.');
     }
     final allowed = races.map((race) => (race['runners'] as List)
+        .where((runner) => (runner as Map)['scratched'] != true)
         .map((runner) => (runner as Map)['number'] as int)
         .toSet()).toList();
     final prompt = '''
 Uygulamadaki yarış programını ve eBayi'nın sağladığı yarış/at bilgilerini esas al; at numarası, oran, AGF, form veya istatistik uydurma.
-Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut at numaralarını seç.
+Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut ve koşmayan olarak işaretlenmemiş at numaralarını seç.
 Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak için JSON döndür.
 Azami kupon bütçesi: $maxBudgetTL TL. Her kombinasyon 1 TL kabul edilir; seçilen at adetlerinin çarpımı bu bütçeyi kesinlikle aşmamalı.
 Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli dağılımı yap.
