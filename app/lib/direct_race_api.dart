@@ -220,9 +220,13 @@ class DirectRaceApi {
     required List<Map<String, dynamic>> races,
     required String scenario,
     required List<Map<String, dynamic>> research,
+    required double maxBudgetTL,
   }) async {
     if (!hasGeminiKey) {
       throw Exception('Gemini API anahtarı APK derlemesine eklenmemiş (GEMINI_API_KEY).');
+    }
+    if (!maxBudgetTL.isFinite || maxBudgetTL <= 0) {
+      throw Exception('Azami bütçe geçerli ve sıfırdan büyük olmalı.');
     }
     if (races.length != 6) {
       throw Exception('Gemini isteği için tam altı doğrulanmış ayak gerekli.');
@@ -299,6 +303,11 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
         'horses': verified.map((n) => {'number': n}).toList(),
         'reason': pick['reason']?.toString() ?? '',
       });
+    }
+    final combinations = result.fold<int>(1, (count, leg) =>
+        count * (leg['horses'] as List).length);
+    if (combinations > maxBudgetTL) {
+      throw Exception('Gemini kuponu bütçeyi aşıyor: $combinations TL / $maxBudgetTL TL.');
     }
     return result;
   }
