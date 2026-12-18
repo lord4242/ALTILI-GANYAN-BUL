@@ -237,13 +237,13 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   // HTML may contain a partial card (or no runner rows at all). Always try
   // the official programme PDF when fewer than six races were parsed or a
   // complete sixli could not be reconstructed.
-  if (venue.programPdfUrl || races.length < 6 || completeSixliCount(races) < 2) {
-    const enriched = venue.programPdfUrl ? venue : await enrichVenueProgram(venue);
+  const enriched = await enrichVenueProgram(venue);
+  if (enriched.programPdfUrl || races.length < 6 || completeSixliCount(races) < 2) {
     const fetchedPdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
     if (fetchedPdfRaces.length > pdfRaces.length) pdfRaces = fetchedPdfRaces;
-    const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
-    races = comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
   }
+  const sourceComparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+  races = sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
   // Keep diagnostics out of public error messages; the API caller receives
   // a stable machine-readable failure instead of HTTP 200 with an empty card.
   if (!races.length && lastHttpStatus >= 400) {
