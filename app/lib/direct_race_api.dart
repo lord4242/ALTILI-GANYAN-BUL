@@ -335,8 +335,8 @@ Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli d
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular: ${jsonEncode(races)}\nTek web kaynağı Ganyan Canavarı'ndan alınan sayfa içeriği ve doğrulama durumu: ${jsonEncode(research)}
-Yalnızca Ganyan Canavarı kaynağını incele. Yalnızca status=verified olan kaynakların bugünkü tarih/hipodrom/at bilgilerini doğrulanmış kabul et. status=unverified içerikleri ek görüş/istatistik olarak değerlendir; güncel yarış verisi olduklarını varsayma. status=no_readable_data veya unavailable kaynaklardan veri uydurma. Hangi kaynağın hangi bilgiyi desteklediğini gerekçende belirt.
+Koşular (TJK birincil resmi programı): ${jsonEncode(races)}\\nİkincil kaynak Ganyan Canavarı doğrulama durumu: ${jsonEncode(research)}
+TJK koşu/at listesi kimlik ve numara bakımından tek yetkili listedir. Ganyan Canavarı yalnızca status=verified ise destekleyici karşılaştırma sağlar. status=unverified, no_readable_data veya unavailable ise ikincil kaynaktan hiçbir yarış verisi alma. TJK verisi tam ise Ganyan Canavarı'nın erişilememesi analizi durdurmaz. Herhangi bir kaynakta olmayan oran, AGF, form, jokey veya istatistiği uydurma.
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
     print('[gemini] prompt_chars=${prompt.length} verified_secondary_sources=$verifiedSecondarySources total_secondary_sources=${research.length}');
