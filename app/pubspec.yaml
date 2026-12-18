@@ -1,5 +1,5 @@
 name: altili_ganyan_bul
-description: Altılı Ganyan Bul - bütçe kontrollü kupon hazırlama
+description: Altılı Ganyan Bul - direct TJK and Gemini client
 publish_to: 'none'
 version: 0.1.0+1
 environment:
