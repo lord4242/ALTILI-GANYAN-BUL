@@ -60,6 +60,15 @@ jobs:
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
+      - name: Verify Gemini API key is configured
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "GEMINI_API_KEY repository secret is missing or empty."
+            exit 1
+          fi
+          echo "GEMINI_API_KEY is configured."
       - name: Build APK
         working-directory: app
         env:
