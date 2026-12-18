@@ -124,7 +124,7 @@ void main() {
           venue: 'Antalya',
           races: _races(),
           scenario: 'test',
-          research: const [],
+          research: _verifiedResearch(),
           maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
@@ -152,7 +152,7 @@ void main() {
           venue: 'Antalya',
           races: _races().take(5).toList(),
           scenario: 'test',
-          research: const [],
+          research: _verifiedResearch(),
           maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
@@ -179,7 +179,7 @@ void main() {
           venue: 'Antalya',
           races: _races(),
           scenario: 'test',
-          research: const [],
+          research: _verifiedResearch(),
           maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
