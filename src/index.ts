@@ -577,7 +577,11 @@ function getSixliNumber(value: string): number | null {
     .replace(/&amp;/gi, "&")
     .replace(/&#39;|&apos;|&#x27;|&rsquo;/gi, "'")
     .replace(/&#x2019;/gi, "'")
-    .replace(/\s+/g, " ");
+    .replace(/\s+/g, " ")
+    // TJK writes pool ordinals in uppercase Turkish (BİRİNCİ / İKİNCİ).
+    // Normalize with the Turkish locale because JavaScript /i does not
+    // reliably fold dotted capital İ to lowercase i.
+    .toLocaleLowerCase("tr-TR");
   // Some TJK cards shorten the label to "1. Altılı" / "2. 6'lı"
   // and omit the word "Ganyan". Accept both the full and abbreviated
   // official labels, while requiring a delimiter after the label.
