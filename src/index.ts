@@ -1103,15 +1103,20 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
         ? [page]
         : [page.filter(item => item.x < splitAt), page.filter(item => item.x >= splitAt)];
       for (const column of columns) {
+        // Sorting once and grouping adjacent Y coordinates avoids the former
+        // groups.find() scan for every PDF text item (quadratic CPU on full cards).
+        const ordered = [...column].sort((a, b) => b.y - a.y || a.x - b.x);
         const groups: { y: number; parts: { x: number; text: string }[] }[] = [];
-        for (const item of column) {
+        for (const item of ordered) {
           const value = String(item.str || "").trim();
           if (!value) continue;
-          let group = groups.find(g => Math.abs(g.y - item.y) < 4.5);
-          if (!group) { group = { y: item.y, parts: [] }; groups.push(group); }
+          let group = groups[groups.length - 1];
+          if (!group || Math.abs(group.y - item.y) >= 4.5) {
+            group = { y: item.y, parts: [] };
+            groups.push(group);
+          }
           group.parts.push({ x: item.x, text: value });
         }
-        groups.sort((a, b) => b.y - a.y);
         for (const group of groups) {
           group.parts.sort((a, b) => a.x - b.x);
           const line = group.parts.map(p => p.text).join(" ").replace(/\\s+/g, " ").trim();
