@@ -160,7 +160,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       // A saved programme date is only a coupon-restoration context, not
       // the live feed date. Never reopen yesterday's TJK programme after
       // midnight: start on today's local calendar date and fetch fresh data.
-      final today = _calendarDay(DateTime.now());
+      final today = _calendarDay(_istanbulNow());
       final savedDate = decoded['activeDate']?.toString();
       final parsedDate = savedDate == null ? null : DateTime.tryParse(savedDate);
       final savedDateIsToday = parsedDate != null &&
@@ -273,17 +273,21 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     'Aralık',
   ];
 
-  DateTime raceDate = DateTime.now();
+  DateTime raceDate = DateTime.now().toUtc().add(const Duration(hours: 3));
   bool _followsToday = true;
   Timer? _dayRolloverTimer;
   DateTime? _lastProgramRefreshAt;
+
+  // TJK's programme day follows Europe/Istanbul (UTC+3), not the phone's
+  // timezone. This keeps users abroad on the same official TJK date.
+  DateTime _istanbulNow() => DateTime.now().toUtc().add(const Duration(hours: 3));
 
   DateTime _calendarDay(DateTime value) =>
       DateTime(value.year, value.month, value.day);
 
   Future<void> _refreshForTodayIfNeeded({bool force = false}) async {
     if (!_followsToday || !mounted) return;
-    final today = _calendarDay(DateTime.now());
+    final today = _calendarDay(_istanbulNow());
     final dayChanged = _isoDate(today) != _isoDate(raceDate);
     if (dayChanged) {
       setState(() {
@@ -796,7 +800,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
   Future<void> pickDate() async {
-    final DateTime now = DateTime.now();
+    final DateTime now = _calendarDay(_istanbulNow());
     final DateTime? picked = await showDatePicker(
       // Force Turkish independently of the Android system language.
       locale: const Locale('tr', 'TR'),
@@ -812,7 +816,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       setState(() {
         _saveActiveSelections();
         raceDate = _calendarDay(picked);
-        _followsToday = _isoDate(raceDate) == _isoDate(_calendarDay(DateTime.now()));
+        _followsToday = _isoDate(raceDate) == _isoDate(_calendarDay(_istanbulNow()));
         _analysisRequestId++;
         selectedSixliNumber = 1;
         raceRows = <Map<String, dynamic>>[];
@@ -946,7 +950,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
   String dateLabel(DateTime d) {
-    final DateTime now = DateTime.now();
+    final DateTime now = _istanbulNow();
     final bool isToday = d.year == now.year && d.month == now.month && d.day == now.day;
     final String base = '${d.day} ${monthsTr[d.month - 1]}';
     return isToday ? '$base (Bugün)' : base;
