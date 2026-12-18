@@ -4,10 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import 'api_failure.dart';
-import 'race_client_api.dart';
 import 'direct_race_api.dart';
 
 const Color navy = Color(0xFF040A12);
@@ -86,7 +83,7 @@ class CouponPage extends StatefulWidget {
 }
 
 class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
-  final RaceClientApi _directApi = RaceClientApi();
+  final DirectRaceApi _directApi = DirectRaceApi();
   // Production Worker: TJK official programme is the source of truth.
   static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
   final DirectRaceApi directApi = DirectRaceApi();
@@ -413,7 +410,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final requestedDate = _isoDate(raceDate);
     if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'TJK resmi programı doğrudan alınıyor'; });
     try {
-      final rows = await _directApi.loadVenues(requestedDate);
+      final rows = await _directApi.fetchVenues(requestedDate);
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
       setState(() {
         venues = rows;
@@ -440,55 +437,42 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final requestedDate = _isoDate(raceDate);
     final venue = venues.where((v) => v['id'].toString() == selectedVenueId).firstOrNull;
     if (venue == null) { if (mounted) setState(() => loadingRaces = false); return; }
-    setState(() { loadingRaces = true; racesMessage = 'TJK resmi koşu ve at listesi okunuyor'; raceRows = []; programRaces = []; sixliPools = []; });
+    if (mounted) setState(() { loadingRaces=true; racesMessage='TJK resmi koşu ve at listesi okunuyor'; raceRows=[]; programRaces=[]; sixliPools=[]; });
     try {
-      final races = await _directApi.loadRaces(venue['url'].toString());
-      final pools = _directApi.pools(races);
-      final selected = pools.where((p) => p['sixliNumber'] == selectedSixliNumber).firstOrNull ??
-          (pools.isNotEmpty ? pools.first : null);
-      final effective = (selected?['sixliNumber'] as num?)?.toInt() ?? selectedSixliNumber;
-      final rows = (selected?['races'] as List<dynamic>? ?? []).map((e) => Map<String,dynamic>.from(e as Map)).toList();
-      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate)) return;
+      final data = await _directApi.fetchMeeting(requestedDate, venue);
+      final races=(data['races'] as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      final pools=(data['sixliPools'] as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      final selected=pools.where((p)=>p['sixliNumber']==selectedSixliNumber).firstOrNull ?? (pools.isNotEmpty?pools.first:null);
+      final effective=(selected?['sixliNumber'] as num?)?.toInt()??selectedSixliNumber;
+      final rows=(selected?['races'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      if(!mounted||requestId!=_raceRequestId||requestedDate!=_isoDate(raceDate))return;
       setState(() {
-        programRaces = races; sixliPools = pools; selectedSixliNumber = effective;
-        raceRows = rows; loadingRaces = false;
-        racesMessage = pools.isEmpty ? '${races.length} koşu okundu; altılı için altı ardışık ve doğrulanmış ayak bulunamadı.' :
-          '${races.length} TJK koşusu • ${races.fold<int>(0,(n,r)=>n+(r['runners'] as List).length)} at';
-        if (rows.length == 6) _restoreSelections(effective); else _clearActiveSelections();
+        programRaces=races; sixliPools=pools; selectedSixliNumber=effective; raceRows=rows; loadingRaces=false;
+        racesMessage=pools.isEmpty?'${races.length} koşu okundu; altılı için altı doğrulanmış ayak bulunamadı.':'${races.length} TJK koşusu • ${data['runnerCount']} at';
+        if(rows.length==6)_restoreSelections(effective);else _clearActiveSelections();
       });
       unawaited(_persistSavedCoupons());
-    } catch (error) {
-      if (!mounted || requestId != _raceRequestId) return;
-      setState(() { programRaces=[]; raceRows=[]; sixliPools=[]; loadingRaces=false; _clearActiveSelections(); racesMessage='TJK koşu verisi okunamadı: $error'; });
+    } catch(error) {
+      if(!mounted||requestId!=_raceRequestId)return;
+      setState(() { programRaces=[];raceRows=[];sixliPools=[];loadingRaces=false;_clearActiveSelections();racesMessage='TJK koşu verisi okunamadı: $error'; });
     }
   }
 
     Future<void> analyzeAllRaces() async {
-    if (analyzingAllRaces || selectedVenueId == null || programRaces.isEmpty) return;
-    final requestId = ++_analysisRequestId;
-    final date = _isoDate(raceDate);
-    final venue = venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
-    if (venue == null) return;
-    setState(() { analyzingAllRaces=true; allRaceAnalyses=[]; allRaceAnalysisMessage='Altı karşılaştırma kaynağı ve Gemini doğrudan sorgulanıyor...'; });
-    try {
-      final research = await _directApi.research(date,venue['name'].toString(),programRaces);
-      final prompt = 'Yalnızca verilen TJK koşu/at numaralarını kullan. Eksik AGF, oran, form, istatistik veya olasılık uydurma. Veri yoksa null bırak ve tahmin üretme. Altı ayak şartı yalnızca doğrulanmış havuz için geçerlidir. JSON döndür: {"analyses":[{"raceNumber":1,"horses":[{"number":1,"reason":"..."}],"reason":"..."}]}. TJK: ${jsonEncode(programRaces)}. Kaynaklar: ${jsonEncode(research)}';
-      final result = await _directApi.gemini(prompt);
-      final analyses=(result['analyses'] as List? ?? []).whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList();
-      for(final a in analyses){
-        final race=programRaces.where((r)=>r['number']==a['raceNumber']).firstOrNull;
-        if(race==null) throw Exception('Gemini mevcut olmayan koşu numarası döndürdü.');
-        final valid=_verifiedHorseNumbers(race);
-        for(final h in (a['horses'] as List? ?? [])){
-          final n=(h as Map)['number'];
-          if(n is! num || n.toInt()!=n || !valid.contains(n.toInt())) throw Exception('Gemini TJK listesinde olmayan at numarası döndürdü.');
-        }
-      }
+    final races=verifiedSelectedPoolRaces;
+    if(analyzingAllRaces||selectedVenueId==null||races==null)return;
+    final requestId=++_analysisRequestId, date=_isoDate(raceDate);
+    final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
+    if(venue==null)return;
+    setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Altı kaynak ve Gemini doğrudan sorgulanıyor...'; });
+    try{
+      final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
+      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research);
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
-      setState(() { allRaceAnalyses=analyses; allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='read').length}/6 karşılaştırma kaynağı doğrulandı.'; analyzingAllRaces=false; });
-    } catch(error){
+      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='read').length}/6 kaynak doğrulandı.';analyzingAllRaces=false; });
+    }catch(error){
       if(!mounted||requestId!=_analysisRequestId)return;
-      setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error'; analyzingAllRaces=false; });
+      setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error';analyzingAllRaces=false; });
     }
   }
 
@@ -798,14 +782,19 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Future<void> _checkProvider() async {
     if(!mounted)return;
-    setState(() { checkingProvider=true; serverReachable=false; providerConfigured=false; providerMessage='Doğrudan Gemini bağlantısı bekleniyor'; });
-    try {
-      await _directApi.gemini('Return only JSON: {"ok":true}');
+    setState(() { checkingProvider=true;serverReachable=false;providerConfigured=false;providerMessage='Gemini istemci bağlantısı kontrol ediliyor'; });
+    if(!_directApi.hasGeminiKey){
+      setState(() { checkingProvider=false;providerMessage='Gemini API anahtarı direct_race_api.dart içine eklenmeli'; });
+      return;
+    }
+    try{
+      final venue=venues.isNotEmpty?venues.first['name'].toString():'TJK';
+      // The first real Gemini call is made when a verified sixli is analyzed.
       if(!mounted)return;
-      setState(() { providerConfigured=true; serverReachable=true; checkingProvider=false; providerMessage='Gemini API yanıt verdi'; });
-    } catch(error) {
+      setState(() { checkingProvider=false;providerMessage='Gemini anahtarı tanımlı • gerçek yanıt ilk analizde doğrulanacak';providerConfigured=true;serverReachable=true; });
+    }catch(error){
       if(!mounted)return;
-      setState(() { providerConfigured=false; serverReachable=false; checkingProvider=false; providerMessage='Gemini hazır değil: $error'; });
+      setState(() { checkingProvider=false;providerMessage='Gemini bağlantısı hazır değil: $error'; });
     }
   }
 
@@ -858,42 +847,28 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Future<void> generateCoupon() async {
     if(generatingCoupon)return;
-    final verified=verifiedSelectedPoolRaces;
-    if(verified==null||verified.length!=6){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Altı ardışık TJK ayağı doğrulanmadan kupon üretilemez.')));return;
-    }
+    final races=verifiedSelectedPoolRaces;
+    if(races==null||races.length!=6){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Altı doğrulanmış TJK ayağı olmadan kupon üretilemez.')));return;}
     if(budget<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Geçerli bir kupon bütçesi gir.')));return;}
-    final scenario=_nextRiskScenario, requestId=++_couponRequestId, key=_poolKey();
-    final snapshotDate=_isoDate(raceDate);
-    setState(() { generatingCoupon=true; _couponGenerationCount++; });
+    final scenario=_nextRiskScenario,requestId=++_couponRequestId,key=_poolKey(),date=_isoDate(raceDate);
+    final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
+    if(venue==null)return;
+    _saveActiveSelections();setState(() { generatingCoupon=true;_couponGenerationCount++; });
     try{
-      final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
-      if(venue==null)throw Exception('TJK hipodromu seçilmedi.');
-      final research=await _directApi.research(snapshotDate,venue['name'].toString(),verified);
-      final prompt='Sadece TJK listesinde bulunan at numaralarını seç. Altı ayak için tam altı elemanlı legs döndür; her leg raceNumber ve horses [{number,reason}] içersin. Kaynak verisi olmayan at için tahmin/oran/AGF uydurma; o ayağı boş bırak ve reason ile belirt. Gerçek TJK runner verisi olmayan ayağa seçim yapma. Önceki kupon: ${couponReady?jsonEncode(selections.map((s)=>s.toList()).toList()):"yok"}. Bütçe: $budget TL. Strateji: $scenario. TJK altılı: ${jsonEncode(verified)}. Altı karşılaştırma kaynağı: ${jsonEncode(research)}. JSON: {"legs":[{"raceNumber":1,"horses":[{"number":1,"reason":"..."}]}]}.';
-      final result=await _directApi.gemini(prompt);
-      final legs=result['legs'] as List?;
-      if(legs==null||legs.length!=6)throw Exception('Gemini altı ayak döndürmedi.');
+      final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
+      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:scenario,research:research);
       final generated=<Set<int>>[];
       for(var i=0;i<6;i++){
-        final leg=Map<String,dynamic>.from(legs[i] as Map);
-        if((leg['raceNumber'] as num?)?.toInt()!=((verified[i]['number'] as num).toInt()))throw Exception('Gemini ayak sırasını değiştirdi.');
-        final allowed=_verifiedHorseNumbers(verified[i]);
-        final horses=leg['horses'] as List? ?? [];
-        final chosen=<int>{};
-        for(final h in horses){
-          final n=(h as Map)['number'];
-          if(n is! num||n.toInt()!=n||!allowed.contains(n.toInt()))throw Exception('${i+1}. ayakta TJK listesinde olmayan at reddedildi.');
-          chosen.add(n.toInt());
-        }
-        if(chosen.isEmpty)throw Exception('${i+1}. ayakta gerçek veriye dayalı seçim yok; kupon üretilmedi.');
-        generated.add(chosen);
+        final numbers=(picks[i]['horses'] as List).map((h)=>(h as Map)['number'] as int).toSet();
+        final allowed=_verifiedHorseNumbers(races[i]);
+        if(numbers.isEmpty||!numbers.every(allowed.contains))throw Exception('${i+1}. ayakta doğrulanmamış at seçimi reddedildi.');
+        generated.add(numbers);
       }
       _savedSelectionsByPool[key]=generated;_readyPoolKeys.add(key);await _persistSavedCoupons();
-      if(mounted)setState(() { for(var i=0;i<6;i++){ selections[i]..clear()..addAll(generated[i]); } couponReady=true; });
+      if(mounted)setState(() { for(var i=0;i<6;i++){selections[i]..clear()..addAll(generated[i]);}couponReady=true; });
     }catch(error){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor:panelLight,content:Text('Kupon oluşturulamadı: $error')));
-    }finally{if(mounted&&requestId==_couponRequestId)setState(()=>generatingCoupon=false);}
+    }finally{if(mounted&&requestId==_couponRequestId)setState(() => generatingCoupon=false);}
   }
 
   String dateLabel(DateTime d) {
