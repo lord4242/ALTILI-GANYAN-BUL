@@ -1218,8 +1218,24 @@ async function parseTjkPdfBytes(bytes: Uint8Array): Promise<Race[]> {
 async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   if (!venue.programPdfUrl) return [];
   const original = venue.programPdfUrl;
-  const candidates = [
-    original,
+  // TJK's current daily official programme is published under resmiprogram.
+  // If that PDF has no usable text layer, fall back to the date-matched legacy
+  // full programme and then the compact archive. Never reuse a fixed-day URL.
+  const resmiMatch = original.match(/\/resmiprogram\/(\d{4})\/(\d{8})-resmi-program-([^/]+)\.pdf(?:[?#].*)?$/i);
+  const archiveFallbacks: string[] = [];
+  if (resmiMatch) {
+    const [, year, yyyymmdd, encodedVenue] = resmiMatch;
+    const venueName = decodeURIComponent(encodedVenue);
+    const fileDate = yyyymmdd.slice(6, 8) + "." + yyyymmdd.slice(4, 6) + "." + year;
+    const archiveBase = "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" +
+      year + "-" + yyyymmdd.slice(4, 6) + "-" + yyyymmdd.slice(6, 8) + "/";
+    const archiveName = fileDate + "-" + encodeURIComponent(venueName) + "-GunlukYarisProgrami-TR.pdf";
+    archiveFallbacks.push(
+      archiveBase + "PDF/GunlukYarisProgrami/" + archiveName,
+      archiveBase + "PDFOzet/GunlukYarisProgrami/" + archiveName,
+    );
+  }
+  const candidates = [original, ...archiveFallbacks,
     original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
   ].filter((value, index, all) => all.indexOf(value) === index);
   const parsedVariants: Race[][] = [];
@@ -1234,11 +1250,9 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
       const parsed = parseTjkPdfLines(await extractTjkPdfLines(bytes));
       if (parsed.length) {
         parsedVariants.push(parsed);
-        // Prefer the first usable official PDF (the compact PDFOzet is first).
-        // Parsing two complete PDFs for every meeting can exceed the Workers
-        // CPU budget (error 1102), especially when /api/races lists all venues.
-        // The full PDF remains a fallback only when the compact copy has no
-        // parseable race cards at all.
+        // Stop at the first PDF that yields real race cards to stay within the
+        // Workers CPU budget. Current official resmiprogram is first; the
+        // date-matched full archive and compact archive are compatibility fallbacks.
         break;
       }
     } catch { /* Try the next official TJK PDF variant. */ }
