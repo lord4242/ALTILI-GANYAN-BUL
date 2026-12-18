@@ -6,15 +6,18 @@ import 'package:http/http.dart' as http;
 /// Direct client adapters for the official TJK programme and Gemini.
 /// No Worker endpoint is used by these methods.
 class DirectRaceApi {
-  DirectRaceApi({http.Client? client}) : _client = client ?? http.Client();
+  DirectRaceApi({http.Client? client, String? geminiApiKey})
+      : _client = client ?? http.Client(),
+        _geminiKey = geminiApiKey ??
+            const String.fromEnvironment('GEMINI_API_KEY');
 
   final http.Client _client;
-  bool get hasGeminiKey => _geminiKey.isNotEmpty && _geminiKey != 'PASTE_GEMINI_API_KEY_HERE';
+  final String _geminiKey;
+  bool get hasGeminiKey => _geminiKey.isNotEmpty;
   static const String _dailyData =
       'https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami';
-  // Intentionally a literal client-side slot per the requested APK embedding flow.
-  // Replace this placeholder with the issued Google AI Studio key before release.
-  static const String _geminiKey = 'PASTE_GEMINI_API_KEY_HERE';
+  // Production key is supplied at build time via --dart-define=GEMINI_API_KEY.
+  // Tests inject a fake key and intercept HTTP; no real Gemini request is sent.
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
 
