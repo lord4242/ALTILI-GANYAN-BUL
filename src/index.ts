@@ -1,7 +1,23 @@
 // Deploy trigger: ensure the sequential TJK fetch fix is deployed.
 import { extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
-export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; DB?: unknown }
+interface D1Statement {
+  bind(...values: unknown[]): D1Statement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+
+interface D1Database {
+  prepare(query: string): D1Statement;
+}
+
+export interface Env {
+  DATA_PROVIDER_CONFIGURED?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  DB?: D1Database;
+}
 
 function getGeminiModel(env: Env): string {
   const configured = (env.GEMINI_MODEL || "").trim();
@@ -352,17 +368,8 @@ async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
   if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
   const pending = inFlightVenueFetches.get(isoDate);
   if (pending) return cloneVenues(await pending);
-  // A Worker-local hot-cache hit is safe for this isolate only. Durable D1
-  // reads are intentionally blocked until a real binding and schema exist.
-  if (!env.DB) {
-    const blocked = new Error("BLOCKED_NO_D1_BINDING: D1 binding is not configured; no TJK fetch or synthetic venue fallback was attempted.");
-    (blocked as Error & { code?: string }).code = "BLOCKED_NO_D1_BINDING";
-    throw blocked;
-  }
-  const blocked = new Error("D1_PROGRAMME_STORE_NOT_CONFIGURED: DB binding exists but programme snapshot schema/read path is not configured.");
-  (blocked as Error & { code?: string }).code = "D1_PROGRAMME_STORE_NOT_CONFIGURED";
-  throw blocked;
-  const operation = getTjkVenuesUncached(isoDate);
+  // Durable programme reads come only from the date-matched D1 snapshot.
+  const operation = getTjkVenuesFromD1(isoDate, env);
   inFlightVenueFetches.set(isoDate, operation);
   try {
     const venues = await operation;
@@ -411,6 +418,165 @@ type Runner = {
   agf: number | null; odds: number | null; raw: string[];
 };
 type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; sixliNumber?: number | null; sixliEvidence?: string[]; runners: Runner[] };
+
+type StoredTjkProgramme = {
+  programme_date: string;
+  venue_id: string;
+  venue_name: string;
+  venue_url: string;
+  program_pdf_url: string | null;
+  race_count: number;
+  runner_count: number;
+  races_json: string;
+};
+
+function makeCodedError(code: string, message?: string): Error {
+  return Object.assign(new Error(message ?? code), { code });
+}
+
+function isMissingSnapshotTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such table:\\s*tjk_programme_snapshots/i.test(msg);
+}
+
+// Only an authorized sync/cron path may call this writer; never expose it
+// through a public HTTP endpoint.
+async function writeTjkProgrammeSnapshot(
+  env: Env,
+  date: string,
+  venue: Venue,
+  races: Race[],
+  sourceUrl?: string,
+): Promise<void> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+  if (!races.length || races.some((race) => !Array.isArray(race.runners) || !race.runners.length)) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INCOMPLETE");
+  }
+
+  const runnerCount = races.reduce((sum, race) => sum + race.runners.length, 0);
+  try {
+    await env.DB.prepare(`
+      INSERT INTO tjk_programme_snapshots (
+        programme_date, venue_id, venue_name, venue_url, program_pdf_url,
+        source_url, fetched_at, race_count, runner_count, races_json
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(programme_date, venue_id)
+      DO UPDATE SET
+        venue_name = excluded.venue_name,
+        venue_url = excluded.venue_url,
+        program_pdf_url = excluded.program_pdf_url,
+        source_url = excluded.source_url,
+        fetched_at = excluded.fetched_at,
+        race_count = excluded.race_count,
+        runner_count = excluded.runner_count,
+        races_json = excluded.races_json
+    `).bind(
+      date,
+      venue.id,
+      venue.name,
+      venue.url,
+      venue.programPdfUrl ?? null,
+      sourceUrl ?? venue.url,
+      new Date().toISOString(),
+      races.length,
+      runnerCount,
+      JSON.stringify(races),
+    ).run();
+  } catch (err) {
+    if (isMissingSnapshotTableError(err)) {
+      throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+    }
+    throw err;
+  }
+}
+
+async function getTjkVenuesFromD1(date: string, env: Env): Promise<Venue[]> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+
+  let result: { results: StoredTjkProgramme[] };
+  try {
+    result = await env.DB.prepare(`
+      SELECT
+        programme_date, venue_id, venue_name, venue_url,
+        program_pdf_url, race_count, runner_count, races_json
+      FROM tjk_programme_snapshots
+      WHERE programme_date = ?
+        AND race_count > 0
+        AND runner_count > 0
+      ORDER BY venue_name
+    `).bind(date).all<StoredTjkProgramme>();
+  } catch (err) {
+    if (isMissingSnapshotTableError(err)) {
+      throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+    }
+    throw err;
+  }
+
+  if (!result.results.length) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND");
+  }
+
+  return result.results.map((row) => ({
+    id: row.venue_id,
+    name: row.venue_name,
+    url: row.venue_url,
+    programPdfUrl: row.program_pdf_url ?? undefined,
+  }));
+}
+
+async function getTjkRacesFromD1(
+  date: string,
+  venueId: string,
+  env: Env,
+): Promise<Race[]> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+
+  let row: { races_json: string; race_count: number; runner_count: number } | null;
+  try {
+    row = await env.DB.prepare(`
+      SELECT races_json, race_count, runner_count
+      FROM tjk_programme_snapshots
+      WHERE programme_date = ?
+        AND venue_id = ?
+    `).bind(date, venueId).first<{
+      races_json: string;
+      race_count: number;
+      runner_count: number;
+    }>();
+  } catch (err) {
+    if (isMissingSnapshotTableError(err)) {
+      throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+    }
+    throw err;
+  }
+
+  if (!row) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND");
+
+  let races: Race[];
+  try {
+    const parsed: unknown = JSON.parse(row.races_json);
+    if (!Array.isArray(parsed) || parsed.some((race) =>
+      !race || typeof race !== "object" || !Array.isArray((race as { runners?: unknown }).runners)
+    )) {
+      throw new Error("INVALID_RACES_JSON");
+    }
+    races = parsed as Race[];
+  } catch {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID");
+  }
+
+  const totalRunners = races.reduce((count, race) => count + race.runners.length, 0);
+  if (
+    races.length !== row.race_count ||
+    totalRunners !== row.runner_count
+  ) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID");
+  }
+
+  return normalizeSixliPoolNumbers(races);
+}
+
 function extractSixliEvidence(value: string): string[] {
   const normalized = value
     .replace(/<[^>]*>/g, " ")
