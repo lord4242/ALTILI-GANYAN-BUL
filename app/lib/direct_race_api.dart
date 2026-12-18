@@ -12,8 +12,6 @@ class DirectRaceApi {
   bool get hasGeminiKey => _geminiKey.isNotEmpty;
   static const String _dailyData =
       'https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami';
-  static const String _dailyPage =
-      'https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami';
   static const String _geminiKey = String.fromEnvironment('GEMINI_API_KEY');
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
