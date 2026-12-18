@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_failure.dart';
+import 'direct_race_api.dart';
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
@@ -86,6 +87,7 @@ class CouponPage extends StatefulWidget {
 class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   // Production Worker: TJK official programme is the source of truth.
   static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
+  final DirectRaceApi directApi = DirectRaceApi();
 
   bool providerConfigured = false;
   bool _sourcesExpanded = false;
@@ -404,46 +406,33 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Future<void> _loadVenues() async {
     final int requestId = ++_venueRequestId;
-    // A date/venue refresh invalidates any older race-card request so an old
-    // response cannot leave the new programme behind a permanent spinner.
     ++_raceRequestId;
     _lastProgramRefreshAt = DateTime.now();
     final String requestedDate = _isoDate(raceDate);
     if (mounted) setState(() {
       loadingVenues = true;
       loadingRaces = false;
-      venuesMessage = 'TJK programı yükleniyor';
+      venuesMessage = 'TJK resmi programı doğrudan alınıyor';
     });
     try {
-      final response = await http.get(
-        Uri.parse('$apiBaseUrl/api/races').replace(
-          queryParameters: <String, String>{
-            'date': requestedDate,
-          },
-        ),
-      ).timeout(const Duration(seconds: 180)); // Worker/TJK PDF akışı 35 saniyeyi aşabilir.
-      final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(formatApiFailure(data, 'TJK programı alınamadı.'));
-      }
-      final List<dynamic> rows = data['venues'] as List<dynamic>? ?? <dynamic>[];
+      final rows = await directApi.fetchVenues(requestedDate);
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
       setState(() {
-        venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
-        // Keep every official TJK meeting selectable, including foreign and late-night races.
-        // Sixli availability is determined only after the selected meeting is loaded.
-        selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'].toString() == selectedVenueId)
-            ? selectedVenueId
-            : venues.first['id'].toString());
-        venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programında yarış merkezi bulunamadı' : '${venues.length} TJK yarış merkezi bulundu';
+        venues = rows;
+        selectedVenueId = venues.isEmpty
+            ? null
+            : (venues.any((e) => e['id'].toString() == selectedVenueId)
+                ? selectedVenueId
+                : venues.first['id'].toString());
+        venuesMessage = venues.isEmpty
+            ? 'Bu tarihte TJK yarış merkezi bulunamadı'
+            : '${venues.length} TJK yarış merkezi bulundu';
         loadingVenues = false;
         raceRows = <Map<String, dynamic>>[];
         programRaces = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
         _clearActiveSelections();
       });
-      // Persist the resolved venue/date context so the same programme is
-      // reopened next time, even if the venue list order changes.
       unawaited(_persistSavedCoupons());
       if (selectedVenueId != null) await _loadSelectedRaces();
     } catch (error) {
@@ -452,12 +441,13 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         venues = <Map<String, dynamic>>[];
         selectedVenueId = null;
         raceRows = <Map<String, dynamic>>[];
-        racesMessage = 'TJK programı alınamadı: $error'; // Gerçek hata kullanıcıdan gizlenmesin.
-        loadingRaces = false;
+        programRaces = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
-        _clearActiveSelections();
-        venuesMessage = 'TJK programı alınamadı: $error';
+        racesMessage = 'TJK doğrudan bağlantı hatası: $error';
+        loadingRaces = false;
         loadingVenues = false;
+        venuesMessage = 'TJK programı alınamadı: $error';
+        _clearActiveSelections();
       });
     }
   }
@@ -470,27 +460,29 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       if (mounted) setState(() { loadingRaces = false; });
       return;
     }
+    final venue = venues.where((v) => v['id'].toString() == venueId).firstOrNull;
+    if (venue == null) {
+      if (mounted) setState(() {
+        loadingRaces = false;
+        racesMessage = 'Seçilen TJK yarış merkezi bulunamadı.';
+      });
+      return;
+    }
     if (mounted) setState(() {
       loadingRaces = true;
-      racesMessage = 'Koşular yükleniyor';
+      racesMessage = 'TJK resmi koşu ve at listesi doğrudan yükleniyor';
       raceRows = <Map<String, dynamic>>[];
       programRaces = <Map<String, dynamic>>[];
       sixliPools = <Map<String, dynamic>>[];
     });
     try {
-      final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
-        queryParameters: <String, String>{'date': requestedDate, 'venueId': venueId},
-      )).timeout(const Duration(seconds: 180));
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(_apiFailureMessage(data, 'Koşu verisi alınamadı'));
-      }
-      final rawPools = data['sixliPools'] as List<dynamic>? ?? <dynamic>[];
-      final pools = rawPools.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-
-      // Keep the selected sixli when it exists for this venue. If this venue
-      // only publishes one sixli, automatically fall back instead of leaving
-      // the screen stuck on an unavailable second sixli with an empty coupon.
+      final data = await directApi.fetchMeeting(requestedDate, venue);
+      final pools = (data['sixliPools'] as List<dynamic>)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final allRaces = (data['races'] as List<dynamic>)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
       Map<String, dynamic>? selectedPool;
       for (final pool in pools) {
         if ((pool['sixliNumber'] as num?)?.toInt() == selectedSixliNumber) {
@@ -501,51 +493,38 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       selectedPool ??= pools.isNotEmpty ? pools.first : null;
       final effectiveSixliNumber =
           (selectedPool?['sixliNumber'] as num?)?.toInt() ?? 1;
-      final rows = selectedPool == null ? <Map<String, dynamic>>[] :
-        (selectedPool['races'] as List<dynamic>? ?? <dynamic>[])
-            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      if (rows.length != 6) {
-        if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
-        setState(() {
-          // Preserve every parsed race for display/AI analysis even when no
-          // complete six-race coupon pool exists for this foreign meeting.
-          programRaces = (data['races'] as List<dynamic>? ?? <dynamic>[])
-              .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          raceRows = <Map<String, dynamic>>[];
-          sixliPools = pools;
-          selectedSixliNumber = effectiveSixliNumber;
-          loadingRaces = false;
-          racesMessage = selectedPool == null
-              ? (programRaces.isEmpty
-                  ? 'Bu hipodromun koşu verileri okunamadı'
-                  : '${programRaces.length} koşu bulundu; doğrulanmış altılı havuzu yok')
-              : 'Koşular bulundu ancak altılı programı eksik; yanlış ayaklar gösterilmedi';
-          _clearActiveSelections();
-          unawaited(_persistSavedCoupons());
-        });
-        return;
-      }
-      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
+      final rows = selectedPool == null
+          ? <Map<String, dynamic>>[]
+          : (selectedPool['races'] as List<dynamic>)
+              .map((e) => Map<String, dynamic>.from(e as Map))
+              .toList();
+      if (!mounted || requestId != _raceRequestId ||
+          requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
       setState(() {
-        programRaces = (data['races'] as List<dynamic>? ?? <dynamic>[])
-            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+        programRaces = allRaces;
         raceRows = rows;
         sixliPools = pools;
         selectedSixliNumber = effectiveSixliNumber;
-        _restoreSelections(effectiveSixliNumber);
-        racesMessage = rows.isEmpty
-            ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
-            : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
+        if (rows.length == 6) {
+          _restoreSelections(effectiveSixliNumber);
+          racesMessage = '${rows.length} ayak • ${data['runnerCount']} at • TJK resmi kaynak';
+        } else {
+          _clearActiveSelections();
+          racesMessage = allRaces.isEmpty
+              ? 'TJK koşu verisi bulunamadı'
+              : '${allRaces.length} koşu bulundu; doğrulanmış altılı havuzu yok';
+        }
         loadingRaces = false;
       });
       unawaited(_persistSavedCoupons());
     } catch (error) {
-      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
+      if (!mounted || requestId != _raceRequestId ||
+          requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
       setState(() {
         raceRows = <Map<String, dynamic>>[];
         programRaces = <Map<String, dynamic>>[];
         sixliPools = <Map<String, dynamic>>[];
-        racesMessage = 'Koşu verisi alınamadı: $error';
+        racesMessage = 'TJK koşu verisi alınamadı: $error';
         loadingRaces = false;
       });
     }
@@ -905,46 +884,16 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
   Future<void> _checkProvider() async {
-    var reachable = false;
-    try {
-      final response = await http
-          .get(Uri.parse('$apiBaseUrl/api/status'))
-          .timeout(const Duration(seconds: 10));
-      final Map<String, dynamic> data =
-          jsonDecode(response.body) as Map<String, dynamic>;
-      reachable = response.statusCode == 200 && data['ok'] == true;
-      Map<String, dynamic>? aiCheck;
-      if (reachable && data['aiConfigured'] == true) {
-        final aiResponse = await http
-            .get(Uri.parse('$apiBaseUrl/api/ai-check'))
-            .timeout(const Duration(seconds: 20));
-        aiCheck = jsonDecode(aiResponse.body) as Map<String, dynamic>;
-      }
-      final aiConnected = aiCheck?['aiConnected'] == true;
-      if (!mounted) return;
-      setState(() {
-        serverReachable = reachable;
-        providerConfigured = reachable && aiConnected;
-        checkingProvider = false;
-        providerMessage = providerConfigured
-            ? 'Gemini API yanıt verdi • TJK yarış verisi ayrıca doğrulanacak'
-            : (!reachable
-                ? 'Sunucu yanıt vermedi'
-                : (data['aiConfigured'] != true
-                    ? 'TJK bağlantısı hazır • Gemini API anahtarı eksik'
-                    : 'Gemini bağlantısı doğrulanamadı • ${aiCheck?['error'] ?? 'API yanıtı alınamadı'}'));
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        providerConfigured = false;
-        serverReachable = reachable;
-        checkingProvider = false;
-        providerMessage = reachable
-            ? 'Gemini bağlantı kontrolü başarısız: $error'
-            : 'Sunucuya ulaşılamıyor';
-      });
-    }
+    final bool keyConfigured = directApi.hasGeminiKey;
+    if (!mounted) return;
+    setState(() {
+      serverReachable = true;
+      providerConfigured = keyConfigured;
+      checkingProvider = false;
+      providerMessage = keyConfigured
+          ? 'Doğrudan TJK bağlantısı hazır • Gemini anahtarı tanımlı'
+          : 'TJK doğrudan bağlantısı kullanılacak • Gemini API anahtarı APK derlemesinde eksik';
+    });
   }
 
   @override
@@ -952,6 +901,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     _dayRolloverTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     budgetController.dispose();
+    directApi.close();
     super.dispose();
   }
 
@@ -1048,24 +998,17 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     _saveActiveSelections();
     setState(() { generatingCoupon = true; _couponGenerationCount++; });
     try {
-      final response = await http.post(
-        Uri.parse('$apiBaseUrl/coupon'),
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'date': requestedDate,
-          'venueId': requestedVenueId,
-          'budget': budget,
-          'sixliNumber': requestedSixliNumber,
-          'scenario': riskScenario,
-          if (couponReady)
-            'previousCoupon': selections.map((leg) => leg.toList()..sort()).toList(),
-        }),
-      ).timeout(const Duration(seconds: 240));
-      final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(_apiFailureMessage(data, 'Gerçek yarış verisi çözümlenemedi.'));
+      final verifiedRacesForGemini = verifiedSelectedPoolRaces;
+      if (verifiedRacesForGemini == null || verifiedRacesForGemini.length != 6) {
+        throw Exception('Gemini isteği öncesinde altı TJK ayağı doğrulanamadı.');
       }
-      final List<dynamic> legs = data['legs'] as List<dynamic>;
+      final legs = await directApi.generatePicks(
+        date: requestedDate,
+        venue: venues.firstWhere((v) => v['id'].toString() == requestedVenueId)['name'].toString(),
+        races: verifiedRacesForGemini,
+        scenario: riskScenario,
+      );
+
       if (legs.length != 6) {
         throw Exception('Sunucu altı ayağın tamamını döndürmedi.');
       }
