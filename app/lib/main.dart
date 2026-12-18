@@ -157,7 +157,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       // Otherwise a saved coupon for a non-default venue/date looks missing
       // after the app restarts because the first venue is selected again.
       // A saved programme date is only a coupon-restoration context, not
-      // the live feed date. Never reopen yesterday's TJK programme after
+      // the live feed date. Never reopen yesterday's eBayi programme after
       // midnight: start on today's local calendar date and fetch fresh data.
       final today = _calendarDay(_istanbulNow());
       final savedDate = decoded['activeDate']?.toString();
@@ -178,7 +178,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           ? savedSixli.toInt()
           : 1;
     } catch (_) {
-      // A damaged old preference must not prevent the live TJK programme loading.
+      // A damaged old preference must not prevent the live eBayi programme loading.
     }
   }
 
@@ -255,7 +255,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   int _raceRequestId = 0;
   int _analysisRequestId = 0;
   String racesMessage = 'Koşu programı bekleniyor';
-  String venuesMessage = 'TJK programı yükleniyor';
+  String venuesMessage = 'eBayi programı yükleniyor';
 
   final List<String> monthsTr = const <String>[
     'Ocak',
@@ -277,8 +277,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   Timer? _dayRolloverTimer;
   DateTime? _lastProgramRefreshAt;
 
-  // TJK's programme day follows Europe/Istanbul (UTC+3), not the phone's
-  // timezone. This keeps users abroad on the same official TJK date.
+  // eBayi's programme day follows Europe/Istanbul (UTC+3), not the phone's
+  // timezone. This keeps users abroad on the same official eBayi date.
   DateTime _istanbulNow() => DateTime.now().toUtc().add(const Duration(hours: 3));
 
   DateTime _calendarDay(DateTime value) =>
@@ -401,7 +401,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     ++_raceRequestId;
     _lastProgramRefreshAt = DateTime.now();
     final requestedDate = _isoDate(raceDate);
-    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'TJK resmi programı doğrudan alınıyor'; });
+    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'eBayi resmi programı doğrudan alınıyor'; });
     try {
       final rows = await _directApi.fetchVenues(requestedDate);
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
@@ -409,7 +409,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         venues = rows;
         selectedVenueId = venues.isEmpty ? null :
           (venues.any((e) => e['id'].toString() == selectedVenueId) ? selectedVenueId : venues.first['id'].toString());
-        venuesMessage = venues.isEmpty ? 'TJK programında yarış merkezi bulunamadı' : '${venues.length} TJK yarış merkezi bulundu';
+        venuesMessage = venues.isEmpty ? 'eBayi programında yarış merkezi bulunamadı' : '${venues.length} eBayi yarış merkezi bulundu';
         loadingVenues = false; raceRows = []; programRaces = []; sixliPools = []; _clearActiveSelections();
       });
       unawaited(_persistSavedCoupons());
@@ -419,7 +419,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       setState(() {
         venues = []; selectedVenueId = null; raceRows = []; programRaces = []; sixliPools = [];
         loadingVenues = false; loadingRaces = false;
-        venuesMessage = 'TJK doğrudan bağlantısı başarısız: $error';
+        venuesMessage = 'eBayi doğrudan bağlantısı başarısız: $error';
         racesMessage = venuesMessage; _clearActiveSelections();
       });
     }
@@ -430,7 +430,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final requestedDate = _isoDate(raceDate);
     final venue = venues.where((v) => v['id'].toString() == selectedVenueId).firstOrNull;
     if (venue == null) { if (mounted) setState(() => loadingRaces = false); return; }
-    if (mounted) setState(() { loadingRaces=true; racesMessage='TJK resmi koşu ve at listesi okunuyor'; raceRows=[]; programRaces=[]; sixliPools=[]; });
+    if (mounted) setState(() { loadingRaces=true; racesMessage='eBayi resmi koşu ve at listesi okunuyor'; raceRows=[]; programRaces=[]; sixliPools=[]; });
     try {
       final data = await _directApi.fetchMeeting(requestedDate, venue);
       final races=(data['races'] as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
@@ -441,13 +441,13 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       if(!mounted||requestId!=_raceRequestId||requestedDate!=_isoDate(raceDate))return;
       setState(() {
         programRaces=races; sixliPools=pools; selectedSixliNumber=effective; raceRows=rows; loadingRaces=false;
-        racesMessage=pools.isEmpty?'${races.length} koşu okundu; altılı için altı doğrulanmış ayak bulunamadı.':'${races.length} TJK koşusu • ${data['runnerCount']} at';
+        racesMessage=pools.isEmpty?'${races.length} koşu okundu; altılı için altı doğrulanmış ayak bulunamadı.':'${races.length} eBayi koşusu • ${data['runnerCount']} at';
         if(rows.length==6)_restoreSelections(effective);else _clearActiveSelections();
       });
       unawaited(_persistSavedCoupons());
     } catch(error) {
       if(!mounted||requestId!=_raceRequestId)return;
-      setState(() { programRaces=[];raceRows=[];sixliPools=[];loadingRaces=false;_clearActiveSelections();racesMessage='TJK koşu verisi okunamadı: $error'; });
+      setState(() { programRaces=[];raceRows=[];sixliPools=[];loadingRaces=false;_clearActiveSelections();racesMessage='eBayi koşu verisi okunamadı: $error'; });
     }
   }
 
@@ -457,12 +457,12 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final requestId=++_analysisRequestId, date=_isoDate(raceDate);
     final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
     if(venue==null)return;
-    setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Ganyan Canavarı verisi Gemini için doğrulanıyor...'; });
+    setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='eBayi verisi Gemini için doğrulanıyor...'; });
     try{
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
       final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research,maxBudgetTL:budget);
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
-      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • Ganyan Canavarı: ${research.firstOrNull?['status'] ?? 'veri yok'}.';analyzingAllRaces=false; });
+      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • eBayi: ${research.firstOrNull?['status'] ?? 'veri yok'}.';analyzingAllRaces=false; });
     }catch(error){
       if(!mounted||requestId!=_analysisRequestId)return;
       setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error';analyzingAllRaces=false; });
@@ -471,7 +471,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
     Widget _raceStatusCard() {
     final String message = loadingRaces
-        ? 'TJK koşu ve at verileri yükleniyor...'
+        ? 'eBayi koşu ve at verileri yükleniyor...'
         : racesMessage.trim().isNotEmpty
             ? racesMessage
             : 'Bu tarih ve hipodrom için koşu verisi bulunamadı.';
@@ -511,10 +511,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         ? 'Yükleniyor'
         : tjkAvailable
             ? 'Program verisi alındı'
-            : 'Doğrudan TJK bağlantısı bekleniyor';
-    const List<String> comparisonSources = <String>[
-      'Ganyan Canavarı',
-    ];
+            : 'Doğrudan eBayi bağlantısı bekleniyor';
+    const List<String> comparisonSources = <String>[];
 
     Widget sourceRow(String name, String status, {bool primary = false}) {
       return Padding(
@@ -600,7 +598,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 2),
                   const Text(
-                    'Kaynaklar: TJK + Ganyan Canavarı',
+                    'Kaynak: eBayi',
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
@@ -613,14 +611,14 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           ),
           if (_sourcesExpanded) ...<Widget>[
             const SizedBox(height: 5),
-            sourceRow('TJK · Program kaynağı', tjkStatus, primary: true),
+            sourceRow('eBayi · Tek program kaynağı', tjkStatus, primary: true),
             const Divider(height: 10, color: borderCol),
             ...comparisonSources.map(
               (name) => sourceRow(name, 'Beklemede · veri yok'),
             ),
             const SizedBox(height: 3),
             const Text(
-              'Gemini analizinde yalnızca Ganyan Canavarı ek kaynağı kullanılır.',
+              'Yarış programı ve at listeleri yalnızca eBayi JSON verisinden alınır.',
               style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.3),
             ),
           ],
@@ -706,7 +704,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           const Text('TÜM KOŞULARIN YAPAY ZEKÂ ANALİZİ',
             style: TextStyle(color: gold, fontSize: 14, fontWeight: FontWeight.w900)),
           const SizedBox(height: 7),
-          const Text('Altılı dışındaki koşular ve yurt dışı yarışları dâhil, seçili hipodromun TJK programındaki her koşu ayrı incelenir.',
+          const Text('Altılı dışındaki koşular ve yurt dışı yarışları dâhil, seçili hipodromun eBayi programındaki her koşu ayrı incelenir.',
             style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.35)),
           const SizedBox(height: 10),
           SizedBox(
@@ -742,7 +740,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
                     Expanded(child: Text(
                       '${race['raceNumber']}. KOŞU  ${race['time'] ?? ''}',
                       style: const TextStyle(color: gold, fontWeight: FontWeight.w900, fontSize: 13))),
-                    Text(race['aiUsed'] == true ? 'GEMINI AI' : 'TJK VERİSİ',
+                    Text(race['aiUsed'] == true ? 'GEMINI AI' : 'eBayi VERİSİ',
                       style: const TextStyle(color: Colors.white54, fontSize: 9, fontWeight: FontWeight.w800)),
                   ]),
                   if (horses.isNotEmpty)
@@ -781,7 +779,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       providerConfigured = _directApi.hasGeminiKey;
       providerMessage = providerConfigured
           ? 'Gemini anahtarı tanımlı • gerçek yanıt ilk analizde doğrulanacak'
-          : 'TJK doğrudan bağlantısı hazır • Gemini API anahtarı eksik';
+          : 'eBayi doğrudan bağlantısı hazır • Gemini API anahtarı eksik';
     });
   }
 
@@ -835,7 +833,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   Future<void> generateCoupon() async {
     if(generatingCoupon)return;
     final races=verifiedSelectedPoolRaces;
-    if(races==null||races.length!=6){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Altı doğrulanmış TJK ayağı olmadan kupon üretilemez.')));return;}
+    if(races==null||races.length!=6){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Altı doğrulanmış eBayi ayağı olmadan kupon üretilemez.')));return;}
     if(budget<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Geçerli bir kupon bütçesi gir.')));return;}
     final scenario=_nextRiskScenario,requestId=++_couponRequestId,key=_poolKey(),date=_isoDate(raceDate);
     final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
@@ -1386,7 +1384,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
                     children: <Widget>[
                       Text('YAPAY ZEKÂ DEVREDE', style: TextStyle(color: gold, fontWeight: FontWeight.w900, fontSize: 13)),
                       SizedBox(height: 3),
-                      Text('TJK yarış verileri analiz ediliyor, altılı kupon hazırlanıyor...', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
+                      Text('eBayi yarış verileri analiz ediliyor, altılı kupon hazırlanıyor...', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
                     ],
                   ),
                 ),
