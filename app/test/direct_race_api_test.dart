@@ -49,6 +49,15 @@ List<Map<String, dynamic>> _verifiedResearch() => [
       },
     ];
 
+List<Map<String, dynamic>> _unavailableSecondaryResearch() => [
+      {
+        'id': 'ganyan_canavari',
+        'name': 'Ganyan Canavarı',
+        'status': 'no_readable_data',
+        'excerpt': '',
+      },
+    ];
+
 void main() {
   group('Direct TJK transport', () {
     test('reads date-matched venue links directly from TJK', () async {
@@ -107,6 +116,34 @@ void main() {
       expect(picks, hasLength(6));
       expect(picks.map((p) => p['raceNumber']), [3, 4, 5, 6, 7, 8]);
       expect((picks.first['horses'] as List).single['number'], 1);
+    });
+
+    test('continues with validated TJK card when Ganyan Canavarı has no readable data', () async {
+      String? prompt;
+      final api = DirectRaceApi(
+        client: MockClient((request) async {
+          final payload = jsonDecode(request.body) as Map<String, dynamic>;
+          prompt = (((payload['contents'] as List).first as Map)['parts'] as List)
+              .first['text'] as String;
+          return _geminiResponse(_validPicks());
+        }),
+        geminiApiKey: 'fixture-only-key',
+      );
+      addTearDown(api.close);
+
+      final picks = await api.generatePicks(
+        date: '2026-12-18',
+        venue: 'Antalya',
+        races: _races(),
+        scenario: 'test',
+        research: _unavailableSecondaryResearch(),
+        maxBudgetTL: 100,
+      );
+
+      expect(picks, hasLength(6));
+      expect(prompt, contains('TJK resmi günlük yarış programı birincil'));
+      expect(prompt, contains('yalnızca status=verified'));
+      expect(prompt, contains('TJK verisi tam ise Ganyan Canavarı\'nın erişilememesi analizi durdurmaz'));
     });
 
     test('rejects any horse number absent from its official TJK race list', () async {
