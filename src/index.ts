@@ -1000,14 +1000,17 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     const headingWindow = lines.slice(i, Math.min(lines.length, i + 3)).join(" ");
     // Current TJK resmiprogram PDFs use headings such as "1 2 YŞ. İNGİLİZLER"
     // instead of the older explicit "1. Koşu" heading.
-    const heading = line.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i) ||
-      headingWindow.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i) ||
+    const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i) ||
+      headingWindow.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i) ||
       // TJK PDF text extraction may split the age/class heading across lines.
-      line.match(/(?:^|\\s)(\\d{1,2})\\s+\\d{1,2}\\s+(?:Y[ŞK]|YAŞ|YAŞLI)\\s*\\.?/i) ||
-      headingWindow.match(/(?:^|\\s)(\\d{1,2})\\s+\\d{1,2}\\s+(?:Y[ŞK]|YAŞ|YAŞLI)\\s*\\.?/i)
+      line.match(/(?:^|\s)(\d{1,2})\s+\d{1,2}\s+(?:Y[ŞK]|YAŞ|YAŞLI)\s*\.?/i) ||
+      headingWindow.match(/(?:^|\s)(\d{1,2})\s+\d{1,2}\s+(?:Y[ŞK]|YAŞ|YAŞLI)\s*\.?/i)
     if (heading) {
-      if (current && current.runners.length) races.push(current);
       const n = Number(heading[1]);
+      // A split heading can be recognized again on the following extracted
+      // line. Do not close/re-open the same race or duplicate its card.
+      if (current?.number === n) continue;
+      if (current && current.runners.length) races.push(current);
       current = {
         number: n, title: "Koşu " + n,
         time: line.match(/\b\d{1,2}[:.]\d{2}\b/)?.[0] ?? null,
