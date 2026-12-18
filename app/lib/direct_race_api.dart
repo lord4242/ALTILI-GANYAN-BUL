@@ -1,4 +1,4 @@
-import 'dart:convert';
+import 'dart:async';\nimport 'dart:convert';
 
 import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
@@ -29,14 +29,54 @@ class DirectRaceApi {
     return '${p[2]}/${p[1]}/${p[0]}';
   }
 
+  final Map<String, ({String body, DateTime expiresAt})> _tjkCache = {};
+  Future<void> _tjkQueue = Future<void>.value();
+  DateTime _nextTjkRequestAt = DateTime.fromMillisecondsSinceEpoch(0);
+
   Future<String> _getTjk(Uri uri) async {
-    final response = await _client.get(uri, headers: _headers)
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode != 200) {
-      throw Exception('TJK doğrudan isteği başarısız: HTTP ${response.statusCode}');
+    final key = uri.toString();
+    final cached = _tjkCache[key];
+    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+      return cached.body;
     }
-    if (response.bodyBytes.isEmpty) throw Exception('TJK boş yanıt verdi.');
-    return utf8.decode(response.bodyBytes, allowMalformed: true);
+
+    final previous = _tjkQueue;
+    final release = Completer<void>();
+    _tjkQueue = release.future;
+    await previous;
+    try {
+      final wait = _nextTjkRequestAt.difference(DateTime.now());
+      if (wait > Duration.zero) await Future<void>.delayed(wait);
+
+      for (var attempt = 0; attempt < 3; attempt++) {
+        final response = await _client.get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode == 200) {
+          if (response.bodyBytes.isEmpty) throw Exception('TJK boş yanıt verdi.');
+          final body = utf8.decode(response.bodyBytes, allowMalformed: true);
+          _tjkCache[key] = (body: body, expiresAt: DateTime.now().add(const Duration(minutes: 2)));
+          _nextTjkRequestAt = DateTime.now().add(const Duration(seconds: 2));
+          return body;
+        }
+
+        if (response.statusCode == 429 || response.statusCode == 503) {
+          final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
+          final seconds = retryAfter != null
+              ? retryAfter.clamp(2, 60)
+              : (2 << attempt);
+          _nextTjkRequestAt = DateTime.now().add(Duration(seconds: seconds));
+          if (attempt < 2) {
+            await Future<void>.delayed(Duration(seconds: seconds));
+            continue;
+          }
+          throw Exception('TJK isteği HTTP ${response.statusCode} ile sınırlandı. TJK erişimi geçici olarak reddediyor; biraz sonra yeniden deneyin.');
+        }
+        throw Exception('TJK doğrudan isteği başarısız: HTTP ${response.statusCode}');
+      }
+      throw Exception('TJK yanıtı alınamadı.');
+    } finally {
+      release.complete();
+    }
   }
 
   Future<List<Map<String, dynamic>>> fetchVenues(String isoDate) async {
