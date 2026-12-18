@@ -266,7 +266,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   }
 }
 
-async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
+async function getTjkVenuesFromOfficialCdn(date: string, venueNames: string[]): Promise<Venue[]> {
   // getTjkVenuesUncached receives TJK's dd/MM/yyyy date, not the API's ISO date.
   // Accept both forms because this helper may also be called independently.
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -278,14 +278,11 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
   const compactDate = year + "-" + month + "-" + day;
   const compactResmiDate = year + month + day;
   const fileDate = day + "." + month + "." + year;
-  // Official TJK PDF archive. TJK's CDN may reject byte-range probes;
-  // use a normal GET and inspect only headers before cancelling the body.
-  const domesticTracks = [
-    "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
-    "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
-  ];
+  // Never maintain a fixed city/venue catalogue. Probe only names discovered
+  // from the official TJK daily programme links for this exact date.
+  const candidates = [...new Set(venueNames.map(name => name.trim()).filter(Boolean))];
   const probeErrors: string[] = [];
-  const found = await Promise.all(domesticTracks.map(async name => {
+  const found = await Promise.all(candidates.map(async name => {
     const safeName = encodeURIComponent(name);
     // Current official TJK archive path (confirmed on live 2026 programme PDFs).
     // Keep the older PDF/PDFOzet archive paths as compatibility fallbacks.
@@ -404,7 +401,7 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   // page can hide foreign and late-night meetings present on other mirrors.
   const htmlPages = candidates.filter(candidate => candidate.length > 1000);
   if (!htmlPages.length) {
-    const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
+    const cdnVenues = await getTjkVenuesFromOfficialCdn(date, []);
     if (cdnVenues.length) return cdnVenues;
     throw new Error("TJK ana sayfaları ve resmî CDN program PDF'leri alınamadı. Kaynak teşhisi: " + diagnostics.join(" | "));
   }
@@ -426,12 +423,8 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
         if (!name || !id) continue;
         target.searchParams.set("Era", "today");
         target.searchParams.set("QueryParameter_Tarih", tjkDate);
-        const domesticTrackNames = new Set([
-          "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
-          "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
-        ]);
         const [dateDay, dateMonth, dateYear] = tjkDate.split("/");
-        const directPdfUrl = domesticTrackNames.has(name) && dateYear && dateMonth && dateDay
+        const directPdfUrl = dateYear && dateMonth && dateDay
           ? "https://medya-cdn.tjk.org/resmiprogram/" + dateYear + "/" +
             dateYear + dateMonth + dateDay + "-resmi-program-" + encodeURIComponent(name) + ".pdf"
           : undefined;
@@ -443,7 +436,7 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   // TJK mirrors can expose overseas/partial venue links while omitting domestic
   // tracks; returning that partial list silently hides today's Turkish meetings.
   try {
-    const cdnVenues = await getTjkVenuesFromOfficialCdn(date);
+    const cdnVenues = await getTjkVenuesFromOfficialCdn(date, [...found.values()].map(item => item.name));
     for (const venue of cdnVenues) {
       const duplicate = [...found.values()].some(item =>
         item.name.toLocaleLowerCase("tr-TR") === venue.name.toLocaleLowerCase("tr-TR"));
@@ -1314,7 +1307,7 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   const dateMatch = venue.url.match(/[?&]QueryParameter_Tarih=(\d{2}\/\d{2}\/\d{4})/i);
   if (dateMatch) {
     try {
-      const archived = await getTjkVenuesFromOfficialCdn(dateMatch[1]);
+      const archived = await getTjkVenuesFromOfficialCdn(dateMatch[1], [venue.name]);
       const match = archived.find(item =>
         item.name.localeCompare(venue.name, "tr", { sensitivity: "base" }) === 0);
       if (match?.programPdfUrl) return { ...venue, programPdfUrl: match.programPdfUrl };
