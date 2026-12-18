@@ -112,7 +112,7 @@ class DirectRaceApi {
           .firstMatch(heading.text);
       if (match == null) continue;
       final raceNumber = int.parse(match.group(1)!);
-      final next = index + 1 < headings.length ? headings[index + 1] : null;
+      final config = heading.parent?.querySelector('h3.race-config')?.text.trim() ?? '';\n      final next = index + 1 < headings.length ? headings[index + 1] : null;
       final table = _findRaceTable(heading, next);
       if (table == null) continue;
       final sectionText = (table.parent?.text ?? table.text).trim();
