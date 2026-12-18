@@ -9,10 +9,10 @@ class DirectRaceApi {
   DirectRaceApi({http.Client? client}) : _client = client ?? http.Client();
 
   final http.Client _client;
-  bool get hasGeminiKey => _geminiKey.isNotEmpty;
+  bool get hasGeminiKey => _geminiKey.isNotEmpty && _geminiKey != 'PASTE_GEMINI_API_KEY_HERE';
   static const String _dailyData =
       'https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami';
-  static const String _geminiKey = String.fromEnvironment('GEMINI_API_KEY');
+  // Intentionally a literal client-side slot per the requested APK embedding flow.\n  // Replace this placeholder with the issued Google AI Studio key before release.\n  static const String _geminiKey = 'PASTE_GEMINI_API_KEY_HERE';
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
 
@@ -233,13 +233,56 @@ class DirectRaceApi {
     return null;
   }
 
+  static const List<Map<String, String>> comparisonSources = [
+    {'id':'puanli_bulten','name':'Puanlı Bülten','url':'https://puanlibulten.com/'},
+    {'id':'beygir','name':'Beygir','url':'https://www.beygir.com/'},
+    {'id':'hipodrom','name':'Hipodrom','url':'https://www.hipodrom.com/'},
+    {'id':'altili_ganyan','name':'Altılı Ganyan','url':'https://www.altiliganyan.com/'},
+    {'id':'bilyoner','name':'Bilyoner','url':'https://www.bilyoner.com/tjk/at-yarisi-tahminleri'},
+    {'id':'tjk_bulten','name':'TJK Bülten','url':'https://tjkbulten.com/'},
+  ];
+
+  Future<List<Map<String, dynamic>>> fetchComparisonSources({
+    required String date,
+    required String venue,
+    required List<Map<String, dynamic>> races,
+  }) async {
+    final parts = date.split('-');
+    final dateText = '${parts[2]}.${parts[1]}.${parts[0]}';
+    final names = races.expand((race) => (race['runners'] as List)
+        .map((runner) => (runner as Map)['name'].toString())).toSet();
+    return Future.wait(comparisonSources.map((source) async {
+      try {
+        final response = await _client.get(Uri.parse(source['url']!), headers: _headers)
+            .timeout(const Duration(seconds: 9));
+        if (response.statusCode != 200) {
+          return {...source, 'status':'unavailable', 'error':'HTTP ${response.statusCode}'};
+        }
+        final text = html_parser.parse(response.body).body?.text ?? '';
+        final normalized = text.toLocaleLowerCase();
+        final matched = names.where((name) => normalized.contains(name.toLocaleLowerCase())).length;
+        final verified = text.contains(dateText) &&
+            normalized.contains(venue.toLocaleLowerCase()) && matched >= 2;
+        return {
+          ...source,
+          'status': verified ? 'read' : 'stale_or_unmatched',
+          'matchedHorseCount': matched,
+          'excerpt': verified ? text.substring(0, text.length > 3500 ? 3500 : text.length) : '',
+          if (!verified) 'error':'Aynı sayfada tarih, hipodrom ve en az iki TJK atı eşleşmedi.',
+        };
+      } catch (error) {
+        return {...source, 'status':'unavailable', 'error':error.toString()};
+      }
+    }));
+  }
+
   Future<List<Map<String, dynamic>>> generatePicks({
     required String date,
     required String venue,
     required List<Map<String, dynamic>> races,
     required String scenario,
   }) async {
-    if (_geminiKey.isEmpty) {
+    if (!hasGeminiKey) {
       throw Exception('Gemini API anahtarı APK derlemesine eklenmemiş (GEMINI_API_KEY).');
     }
     if (races.length != 6) {
@@ -262,7 +305,7 @@ Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak iç
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular: ${jsonEncode(races)}
+Koşular: ${jsonEncode(races)}\nAltı bağımsız karşılaştırma kaynağından aynı tarih, hipodrom ve en az iki at adıyla doğrulanmış kayıtlar: ${jsonEncode(research)}
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
     final uri = Uri.https('generativelanguage.googleapis.com',
