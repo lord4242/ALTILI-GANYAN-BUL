@@ -406,9 +406,29 @@ async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: stri
 }
 
 async function getTjkVenuesUncached(_date: string): Promise<Venue[]> {
-  // Direct TJK network access from the Worker is disabled. A verified external
-  // sync must write a date-matched programme snapshot to a configured D1 store.
-  throw new Error("BLOCKED_NO_D1_BINDING: direct TJK fetch disabled; no synthetic venues were created.");
+  // Kept as the official TJK discovery adapter for the authorized scheduled
+  // sync only. Public API reads continue to use the date-matched D1 snapshot.
+  const [year, month, day] = _date.split("-");
+  const tjkDate = day + "/" + month + "/" + year;
+  const pageUrl = new URL("https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami");
+  pageUrl.searchParams.set("QueryParameter_Tarih", tjkDate);
+  const response = await fetch(pageUrl.toString(), {
+    headers: {
+      Accept: "text/html,application/xhtml+xml",
+      "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
+      "Accept-Language": "tr-TR,tr;q=0.9",
+      Referer: "https://www.tjk.org/",
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) {
+    throw Object.assign(new Error("TJK günlük program verisi alınamadı (" + response.status + ")."), {
+      code: "TJK_HTTP_" + response.status,
+      httpStatus: response.status,
+    });
+  }
+  const html = await response.text();
+  return getTjkVenuesFromOfficialCdn(_date, html);
 }
 
 type Runner = {
@@ -488,6 +508,32 @@ async function writeTjkProgrammeSnapshot(
     }
     throw err;
   }
+}
+
+async function syncTjkProgrammeToD1(env: Env, date: string): Promise<{ venueCount: number; storedCount: number; errors: string[] }> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+  const venues = await getTjkVenuesUncached(date);
+  let storedCount = 0;
+  const errors: string[] = [];
+  // Fetch and persist one meeting at a time to keep PDF parsing within Worker
+  // memory limits. A failed meeting does not invalidate other verified cards.
+  for (const discoveredVenue of venues) {
+    try {
+      const venue = await enrichVenueProgram(discoveredVenue);
+      const races = await fetchVenueRaces(venue);
+      if (!races.length || races.some((race) => !race.runners.length)) {
+        errors.push(venue.name + ": TJK race/runner data was incomplete");
+        continue;
+      }
+      const normalized = await inferSixliStartsWithGemini(env, date, venue.name, races);
+      await writeTjkProgrammeSnapshot(env, date, venue, normalized, venue.url);
+      storedCount++;
+    } catch (error) {
+      errors.push( discoveredVenue.name + ": " + (error instanceof Error ? error.message : String(error)) );
+    }
+  }
+  if (!storedCount) throw new Error("TJK_SYNC_NO_VALID_SNAPSHOTS: " + errors.join(" | "));
+  return { venueCount: venues.length, storedCount, errors };
 }
 
 async function getTjkVenuesFromD1(date: string, env: Env): Promise<Venue[]> {
@@ -1470,6 +1516,14 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   return venue;
 }
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const date = getIstanbulDateISO();
+    ctx.waitUntil(syncTjkProgrammeToD1(env, date).then((result) => {
+      console.log("[tjk-sync]", JSON.stringify({ date, ...result }));
+    }).catch((error) => {
+      console.error("[tjk-sync-failed]", date, error instanceof Error ? error.message : String(error));
+    }));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
