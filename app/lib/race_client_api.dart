@@ -22,7 +22,7 @@ class RaceClientApi {
       .replaceAll('&nbsp;', ' ').replaceAll('&#160;', ' ')
       .replaceAll('&amp;', '&').replaceAll('&quot;', '"')
       .replaceAll('&#39;', "'").replaceAll('&apos;', "'")
-      .replaceAll(RegExp(r'\\s+'), ' ').trim();
+      .replaceAll(RegExp(r'\s+'), ' ').trim();
   Future<String> _get(String url, {Duration timeout = const Duration(seconds: 20)}) async {
     final response = await client.get(Uri.parse(url), headers: const {
       'Accept':'text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8',
@@ -38,7 +38,7 @@ class RaceClientApi {
     final url=Uri.https('www.tjk.org','/TR/YarisSever/Info/Data/GunlukYarisProgrami',{'QueryParameter_Tarih':tr}).toString();
     final html=await _get(url,timeout:const Duration(seconds:35));
     final found=<String,Map<String,dynamic>>{};
-    final links=RegExp(r'<a\\b[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>([\\s\\S]*?)</a>',caseSensitive:false);
+    final links=RegExp(r'<a\b[^>]*href=["\x27]([^"\x27]+)["\x27][^>]*>([\s\S]*?)</a>',caseSensitive:false);
     for(final m in links.allMatches(html)){
       final href=m.group(1)!.replaceAll('&amp;','&');
       final uri=Uri.tryParse(Uri.parse('https://www.tjk.org').resolve(href).toString());
@@ -55,47 +55,47 @@ class RaceClientApi {
   }
   int? _sixli(String s) {
     final n=s.toLowerCase().replaceAll('ı','i').replaceAll('ş','s');
-    final m=RegExp(r'([12])\\s*\\.?\\s*(?:6\\s*[\\x27’]?\\s*li|altili)').firstMatch(n);
+    final m=RegExp(r'([12])\s*\.?\s*(?:6\s*[\x27’]?\s*li|altili)').firstMatch(n);
     if(m!=null) return int.parse(m.group(1)!);
-    if(RegExp(r'ikinci\\s+(?:6\\s*[\\x27’]?\\s*li|altili)').hasMatch(n)) return 2;
-    if(RegExp(r'birinci\\s+(?:6\\s*[\\x27’]?\\s*li|altili)').hasMatch(n)) return 1;
-    if(RegExp(r'6\\s*[\\x27’]?\\s*li\\s*ganyan').hasMatch(n) && !n.contains('karma')) return 1;
+    if(RegExp(r'ikinci\s+(?:6\s*[\x27’]?\s*li|altili)').hasMatch(n)) return 2;
+    if(RegExp(r'birinci\s+(?:6\s*[\x27’]?\s*li|altili)').hasMatch(n)) return 1;
+    if(RegExp(r'6\s*[\x27’]?\s*li\s*ganyan').hasMatch(n) && !n.contains('karma')) return 1;
     return null;
   }
   double? _num(String? s) {
     if(s==null) return null;
-    final m=RegExp(r'-?\\d+(?:[,.]\\d+)?').firstMatch(s);
+    final m=RegExp(r'-?\d+(?:[,.]\d+)?').firstMatch(s);
     return m==null?null:double.tryParse(m.group(0)!.replaceAll(',','.'));
   }
   Future<List<Map<String,dynamic>>> loadRaces(String venueUrl) async {
     final html=await _get(venueUrl,timeout:const Duration(seconds:35));
     final races=<Map<String,dynamic>>[];
-    final tables=RegExp(r'<table\\b[\\s\\S]*?</table>',caseSensitive:false);
-    final headings=RegExp(r'<h3\\b[^>]*class=["\x27][^"\x27]*race-no[^"\x27]*["\x27][^>]*>([\\s\\S]*?)</h3>',caseSensitive:false).allMatches(html).toList();
+    final tables=RegExp(r'<table\b[\s\S]*?</table>',caseSensitive:false);
+    final headings=RegExp(r'<h3\b[^>]*class=["\x27][^"\x27]*race-no[^"\x27]*["\x27][^>]*>([\s\S]*?)</h3>',caseSensitive:false).allMatches(html).toList();
     for(final table in tables.allMatches(html)){
       final start=table.start;
       final prior=headings.where((h)=>h.start<start).toList();
       if(prior.isEmpty) continue;
       final heading=_clean(prior.last.group(1)!);
-      final nm=RegExp(r'(\\d{1,2})\\s*\\.?\\s*koşu',caseSensitive:false).firstMatch(heading);
+      final nm=RegExp(r'(\d{1,2})\s*\.?\s*koşu',caseSensitive:false).firstMatch(heading);
       if(nm==null) continue;
       final number=int.parse(nm.group(1)!);
       final next=headings.where((h)=>h.start>start).firstOrNull;
       final section=html.substring(prior.last.start,next?.start??(start+table.group(0)!.length));
       final sixli=_sixli(_clean(section));
-      final cfg=RegExp(r'<h3\\b[^>]*class=["\x27][^"\x27]*race-config[^"\x27]*["\x27][^>]*>([\\s\\S]*?)</h3>',caseSensitive:false).allMatches(section).toList();
+      final cfg=RegExp(r'<h3\b[^>]*class=["\x27][^"\x27]*race-config[^"\x27]*["\x27][^>]*>([\s\S]*?)</h3>',caseSensitive:false).allMatches(section).toList();
       final title=cfg.isEmpty?'Koşu $number':_clean(cfg.last.group(1)!);
       final runners=<Map<String,dynamic>>[];
-      for(final row in RegExp(r'<tr\\b[^>]*>([\\s\\S]*?)</tr>',caseSensitive:false).allMatches(table.group(0)!)){
-        final cells=RegExp(r'<td\\b[^>]*>([\\s\\S]*?)</td>',caseSensitive:false).allMatches(row.group(1)!).toList();
+      for(final row in RegExp(r'<tr\b[^>]*>([\s\S]*?)</tr>',caseSensitive:false).allMatches(table.group(0)!)){
+        final cells=RegExp(r'<td\b[^>]*>([\s\S]*?)</td>',caseSensitive:false).allMatches(row.group(1)!).toList();
         final values=<String,String>{};
         for(final c in cells){
           final raw=c.group(0)!;
           final key=RegExp(r'gunluk-GunlukYarisProgrami-([A-Za-z0-9]+)').firstMatch(raw)?.group(1);
           if(key!=null) values[key]=_clean(c.group(1)!);
         }
-        final hn=RegExp(r'^\\s*(\\d{1,2})').firstMatch(values['SiraId']??'');
-        final name=(values['AtAdi']??'').replaceAll(RegExp(r'\\s*\\(\\d+\\)\\s*'),' ').trim();
+        final hn=RegExp(r'^\s*(\d{1,2})').firstMatch(values['SiraId']??'');
+        final name=(values['AtAdi']??'').replaceAll(RegExp(r'\s*\(\d+\)\s*'),' ').trim();
         if(hn==null||name.length<2) continue;
         runners.add({'number':int.parse(hn.group(1)!),'name':name,'jockey':values['JokeAdi'],
           'weight':values['Kilo'],'draw':values['StartId'],'recentForm':values['Son6Yaris'],
@@ -103,7 +103,7 @@ class RaceClientApi {
           'raw':values.values.toList()});
       }
       if(runners.isEmpty) continue;
-      races.add({'number':number,'title':title,'time':RegExp(r'\\b(?:[01]?\\d|2[0-3])[:.]\\d{2}\\b').firstMatch(heading)?.group(0),
+      races.add({'number':number,'title':title,'time':RegExp(r'\b(?:[01]?\d|2[0-3])[:.]\d{2}\b').firstMatch(heading)?.group(0),
         'sixliNumber':sixli,'runners':runners});
     }
     final byNumber=<int,Map<String,dynamic>>{};
@@ -136,7 +136,7 @@ class RaceClientApi {
         final p=date.split('-'); final dateText='${p[2]}.${p[1]}.${p[0]}';
         final matched=names.where((n)=>text.contains(n.toLowerCase())).length;
         final ok=text.contains(dateText)&&text.contains(venue.toLowerCase())&&matched>=2;
-        return {...s,'status':ok?'read':'stale_or_unmatched','excerpt':ok?_clean(body).substring(0,_clean(body).length.clamp(0,5000)):'','matchedHorseCount':matched};
+        return {...s,'status':ok?'read':'stale_or_unmatched','excerpt':ok?_clean(body).substring(0,_clean(body).length.clamp(0,5000).toInt()):'','matchedHorseCount':matched};
       }catch(e){return {...s,'status':'unavailable','error':e.toString()};}
     }));
   }
