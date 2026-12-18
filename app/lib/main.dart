@@ -507,7 +507,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Widget _sourceStatusCard() {
     final bool tjkAvailable = venues.isNotEmpty || programRaces.isNotEmpty;
-    final String tjkStatus = loadingVenues || loadingRaces
+    final String ebayiStatus = loadingVenues || loadingRaces
         ? 'Yükleniyor'
         : tjkAvailable
             ? 'Program verisi alındı'
@@ -611,7 +611,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           ),
           if (_sourcesExpanded) ...<Widget>[
             const SizedBox(height: 5),
-            sourceRow('eBayi · Tek program kaynağı', tjkStatus, primary: true),
+            sourceRow('eBayi · Tek program kaynağı', ebayiStatus, primary: true),
             const Divider(height: 10, color: borderCol),
             ...comparisonSources.map(
               (name) => sourceRow(name, 'Beklemede · veri yok'),
