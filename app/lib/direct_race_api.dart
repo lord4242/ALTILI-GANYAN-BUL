@@ -164,7 +164,7 @@ class DirectRaceApi {
         });
       }
       if (runners.isEmpty) continue;
-      final marker = RegExp(r'([12])\s*\.?\s*6\s*[’'']?\s*l[ıi]\s*ganyan', caseSensitive: false)
+      final marker = RegExp(r"([12])\s*\.?\s*6\s*[’']?\s*l[ıi]\s*ganyan", caseSensitive: false)
           .firstMatch(sectionText);
       final pool = marker == null ? null : int.tryParse(marker.group(1)!);
       final time = RegExp(r'\b(?:[01]?\d|2[0-3])[:.]\d{2}\b')
