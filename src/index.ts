@@ -1024,13 +1024,12 @@ type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string; bank
 type ResearchSource = { id: string; name: string; url: string; role: string };
 type ResearchResult = { id: string; name: string; status: "read" | "unavailable" | "stale_or_unmatched"; excerpt?: string; error?: string };
 const RESEARCH_SOURCES: ResearchSource[] = [
-  { id: "puanli_bulten", name: "Puanlı Bülten", url: "https://puanlibulten.com/", role: "bağımsız puan, AGF ve form" },
-  { id: "beygir", name: "Beygir", url: "https://www.beygir.com/", role: "bülten, form, jokey ve koşu verisi" },
-  { id: "hipodrom", name: "Hipodrom", url: "https://www.hipodrom.com/", role: "yarış yorumu ve performans" },
+  { id: "fanatik_hipodrom", name: "Fanatik Hipodrom", url: "https://www.fanatik.com.tr/at-yarisi", role: "yarış haberleri ve uzman yorumları" },
+  { id: "puanli_altili_bulten", name: "Puanlı Altılı Bülten", url: "https://bayganyan.com/puanli-bulten", role: "puanlı bülten ve altılı değerlendirmesi" },
+  { id: "ebayi", name: "eBayi", url: "https://ebayi.org/", role: "resmî yarış programı ve bülten" },
+  { id: "istinye_ganyan", name: "İstinye Ganyan", url: "https://istinyeganyan.com/ganyan/tahminler/", role: "günlük koşu yorumları ve altılı tahminleri" },
   { id: "altili_ganyan", name: "Altılı Ganyan", url: "https://www.altiliganyan.com/", role: "editör yorumu ve hazır kupon" },
-  { id: "bilyoner", name: "Bilyoner", url: "https://www.bilyoner.com/tjk/at-yarisi-tahminleri", role: "uzman kuponları ve sürpriz seçimleri" },
-  { id: "tjk_bulten", name: "TJK Bülten", url: "https://tjkbulten.com/", role: "bağımsız bülten ve model görüşü" },
-  { id: "ganyantime", name: "GanyanTime", url: "https://www.ganyantime2.com/", role: "çoklu bülten karşılaştırması, puan ve hazır kuponlar" },
+  { id: "hipodrom_hazir_kuponlar", name: "Hipodrom Hazır Kuponlar", url: "https://www.hipodrom.com/", role: "uzman kuponları ve yarış analizleri" },
 ];
 function htmlToResearchText(html: string): string {
   return html.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
