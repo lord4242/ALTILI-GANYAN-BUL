@@ -12,7 +12,9 @@ class DirectRaceApi {
   bool get hasGeminiKey => _geminiKey.isNotEmpty && _geminiKey != 'PASTE_GEMINI_API_KEY_HERE';
   static const String _dailyData =
       'https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami';
-  // Intentionally a literal client-side slot per the requested APK embedding flow.\n  // Replace this placeholder with the issued Google AI Studio key before release.\n  static const String _geminiKey = 'PASTE_GEMINI_API_KEY_HERE';
+  // Intentionally a literal client-side slot per the requested APK embedding flow.
+  // Replace this placeholder with the issued Google AI Studio key before release.
+  static const String _geminiKey = 'PASTE_GEMINI_API_KEY_HERE';
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
 
@@ -112,7 +114,8 @@ class DirectRaceApi {
           .firstMatch(heading.text);
       if (match == null) continue;
       final raceNumber = int.parse(match.group(1)!);
-      final config = heading.parent?.querySelector('h3.race-config')?.text.trim() ?? '';\n      final next = index + 1 < headings.length ? headings[index + 1] : null;
+      final config = heading.parent?.querySelector('h3.race-config')?.text.trim() ?? '';
+      final next = index + 1 < headings.length ? headings[index + 1] : null;
       final table = _findRaceTable(heading, next);
       if (table == null) continue;
       final sectionText = (table.parent?.text ?? table.text).trim();
