@@ -102,6 +102,48 @@ export function completeSixliCount(races: Race[]): number {
   }).length;
 }
 
+export type RaceSourceComparison = {
+  selectedSource: "html" | "pdf" | "none";
+  html: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number };
+  pdf: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number };
+  decision: string;
+};
+
+function summarizeRaceSource(races: Race[]) {
+  return {
+    raceCount: races.length,
+    runnerCount: races.reduce((total, race) => total + (Array.isArray(race.runners) ? race.runners.length : 0), 0),
+    completeSixliCount: completeSixliCount(races),
+    emptyRunnerRaces: races.filter(race => !Array.isArray(race.runners) || race.runners.length === 0).length,
+  };
+}
+
+export function buildRaceSourceComparison(htmlRaces: Race[], pdfRaces: Race[]): RaceSourceComparison {
+  const html = summarizeRaceSource(htmlRaces);
+  const pdf = summarizeRaceSource(pdfRaces);
+  const htmlRank = [html.completeSixliCount, html.raceCount, html.runnerCount];
+  const pdfRank = [pdf.completeSixliCount, pdf.raceCount, pdf.runnerCount];
+  let selectedSource: RaceSourceComparison["selectedSource"] = "none";
+  for (let index = 0; index < htmlRank.length; index++) {
+    if (pdfRank[index] > htmlRank[index]) { selectedSource = "pdf"; break; }
+    if (htmlRank[index] > pdfRank[index]) { selectedSource = "html"; break; }
+  }
+  if (selectedSource === "none" && (html.raceCount > 0 || pdf.raceCount > 0)) {
+    selectedSource = html.raceCount > 0 ? "html" : "pdf";
+  }
+  const decision = selectedSource === "none"
+    ? "HTML ve PDF kaynaklarından ayrıştırılabilir koşu bulunamadı."
+    : selectedSource === "pdf"
+      ? "PDF kaynağı; doğrulanmış altılı sayısı, koşu sayısı ve at sayısı öncelik sırasıyla daha kapsamlı."
+      : "HTML kaynağı; doğrulanmış altılı sayısı, koşu sayısı ve at sayısı öncelik sırasıyla daha kapsamlı veya eşit.";
+  return { selectedSource, html, pdf, decision };
+}
+
+const raceSourceComparisons = new Map<string, RaceSourceComparison>();
+function raceSourceComparisonKey(venue: Venue): string {
+  return venue.url + "|" + (venue.programPdfUrl || "");
+}
+
 // If the official card repeats the unnumbered "6'lı Ganyan bu koşudan başlar"
  // marker, the second occurrence is the second pool. Some TJK HTML/PDF
  // layouts omit the 1./2. prefix entirely, so a per-race parser alone would
@@ -137,6 +179,8 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
 
 async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   let races: Race[] = [];
+  let htmlRaces: Race[] = [];
+  let pdfRaces: Race[] = [];
   let lastHttpStatus = 0;
   // TJK intermittently serves an incomplete/empty HTML response to edge
   // requests. Retry once with a desktop profile before falling back to PDF.
@@ -170,8 +214,10 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
         const bytes = new Uint8Array(await response.arrayBuffer());
         try {
           validateTjkPdfResponse(response, bytes, venue.url);
-          const pdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
-          if (pdfRaces.length > races.length) races = pdfRaces;
+          const parsedPdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
+          if (parsedPdfRaces.length > pdfRaces.length) pdfRaces = parsedPdfRaces;
+          const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+          races = comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
         } catch (pdfError) {
           console.warn("[tjk-pdf]", pdfError instanceof Error ? pdfError.message : String(pdfError));
         }
@@ -179,7 +225,9 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
         const html = await response.text();
         if (html.length > 500) {
           const parsed = normalizeSixliPoolNumbers(parseRaceProgram(html));
-          if (parsed.length > races.length) races = parsed;
+          if (parsed.length > htmlRaces.length) htmlRaces = parsed;
+          const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+          races = comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
         }
       }
       if (completeSixliCount(races) >= 2) break;
@@ -191,18 +239,19 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   // complete sixli could not be reconstructed.
   if (races.length < 6 || completeSixliCount(races) < 2) {
     const enriched = venue.programPdfUrl ? venue : await enrichVenueProgram(venue);
-    const pdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
-    if (completeSixliCount(pdfRaces) > completeSixliCount(races) ||
-        (completeSixliCount(pdfRaces) === completeSixliCount(races) && pdfRaces.length > races.length)) {
-      races = pdfRaces;
-    }
+    const fetchedPdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
+    if (fetchedPdfRaces.length > pdfRaces.length) pdfRaces = fetchedPdfRaces;
+    const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+    races = comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
   }
   // Keep diagnostics out of public error messages; the API caller receives
   // a stable machine-readable failure instead of HTTP 200 with an empty card.
   if (!races.length && lastHttpStatus >= 400) {
     throw new Error("TJK program source returned HTTP " + lastHttpStatus + " and no parseable official PDF was found.");
   }
-  return normalizeSixliPoolNumbers(races);
+  const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+  raceSourceComparisons.set(raceSourceComparisonKey(venue), comparison);
+  return normalizeSixliPoolNumbers(races.length ? races : comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces);
 }
 
 async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
