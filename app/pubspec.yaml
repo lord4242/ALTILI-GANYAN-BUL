@@ -1,5 +1,5 @@
 name: altili_ganyan_bul
-description: Altılı Ganyan Bul - direct TJK and Gemini client
+description: Altılı Ganyan Bul - eBayi JSON and Gemini client
 publish_to: 'none'
 version: 0.1.0+1
 environment:
