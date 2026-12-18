@@ -246,6 +246,8 @@ class DirectRaceApi {
 Yalnızca verilen resmi TJK at listesini kullan. At numarası, oran, AGF, form veya istatistik uydurma.
 Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut at numaralarını seç.
 Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak için JSON döndür.
+Azami kupon bütçesi: $maxBudgetTL TL. Her kombinasyon 1 TL kabul edilir; seçilen at adetlerinin çarpımı bu bütçeyi kesinlikle aşmamalı.
+Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli dağılımı yap.
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
