@@ -79,6 +79,16 @@ describe("buildRaceSourceComparison diagnostics", () => {
     expect(result.html).toEqual(result.pdf);
   });
 
+  it("counts missing or empty legs in a partially published sixli", () => {
+    const incomplete = [...pool(1, 1)];
+    incomplete[2] = race(3, 1, 0);
+
+    const result = buildRaceSourceComparison(incomplete, []);
+
+    expect(result.html.missingSixliLegs).toBe(1);
+    expect(result.html.completeSixliCount).toBe(0);
+  });
+
   it("reports no source when neither parser produced races", () => {
     const result = buildRaceSourceComparison([], []);
 

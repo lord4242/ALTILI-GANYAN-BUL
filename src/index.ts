@@ -104,18 +104,41 @@ export function completeSixliCount(races: Race[]): number {
 
 export type RaceSourceComparison = {
   selectedSource: "html" | "pdf" | "none";
-  html: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number };
-  pdf: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number };
+  html: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number; missingSixliLegs: number };
+  pdf: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number; missingSixliLegs: number };
   decision: string;
   pdfError?: string | null;
 };
 
 function summarizeRaceSource(races: Race[]) {
+  const expectedPools = [
+    { pool: 1, firstRace: 1, lastRace: 6 },
+    { pool: 2, firstRace: 7, lastRace: 12 },
+  ];
+  const missingSixliLegs = expectedPools.reduce((total, range) => {
+    const poolIsPresent = races.some(race =>
+      race.sixliNumber === range.pool &&
+      race.number >= range.firstRace &&
+      race.number <= range.lastRace
+    );
+    if (!poolIsPresent) return total;
+    const missing = Array.from(
+      { length: 6 },
+      (_, index) => range.firstRace + index,
+    ).filter(number => !races.some(race =>
+      race.number === number &&
+      race.sixliNumber === range.pool &&
+      Array.isArray(race.runners) &&
+      race.runners.length > 0
+    )).length;
+    return total + missing;
+  }, 0);
   return {
     raceCount: races.length,
     runnerCount: races.reduce((total, race) => total + (Array.isArray(race.runners) ? race.runners.length : 0), 0),
     completeSixliCount: completeSixliCount(races),
     emptyRunnerRaces: races.filter(race => !Array.isArray(race.runners) || race.runners.length === 0).length,
+    missingSixliLegs,
   };
 }
 
