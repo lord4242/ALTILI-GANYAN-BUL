@@ -280,10 +280,10 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
   const fileDate = day + "." + month + "." + year;
   // Official TJK PDF archive. TJK's CDN may reject byte-range probes;
   // use a normal GET and inspect only headers before cancelling the body.
-  const domesticTracks = [
-    "Adana", "Ankara", "Antalya", "Bursa", "Diyarbakır",
-    "Elazığ", "İstanbul", "İzmir", "Kocaeli", "Şanlıurfa",
-  ];
+  // No fixed venue list: today's meetings must come from the date-specific
+  // official TJK programme pages, which also include changing overseas cards.
+  // The CDN archive has no dependable public index for dynamic enumeration.
+  return [];
   const probeErrors: string[] = [];
   const found = await Promise.all(domesticTracks.map(async name => {
     const safeName = encodeURIComponent(name);
@@ -1143,9 +1143,11 @@ function parseTjkPdfLines(lines: string[]): Race[] {
     const headingWindow = lines.slice(i, Math.min(lines.length, i + 3)).join(" ");
     // Current TJK resmiprogram PDFs use headings such as "1 2 YŞ. İNGİLİZLER"
     // instead of the older explicit "1. Koşu" heading.
-    const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i) ||
-      headingWindow.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i) ||
-      line.match(/(?:^|\s)(\d{1,2})\s+\d{1,2}\s+Y[ŞK]\s*\./i);
+    const heading = line.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i) ||
+      headingWindow.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i) ||
+      // TJK PDF text extraction may split the age/class heading across lines.
+      line.match(/(?:^|\\s)(\\d{1,2})\\s+\\d{1,2}\\s+(?:Y[ŞK]|YAŞ|YAŞLI)\\s*\\.?/i) ||
+      headingWindow.match(/(?:^|\\s)(\\d{1,2})\\s+\\d{1,2}\\s+(?:Y[ŞK]|YAŞ|YAŞLI)\\s*\\.?/i)
     if (heading) {
       if (current && current.runners.length) races.push(current);
       const n = Number(heading[1]);
