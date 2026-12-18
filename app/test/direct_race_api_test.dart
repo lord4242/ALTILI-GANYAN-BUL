@@ -87,6 +87,76 @@ void main() {
   });
 
 
+  group('Direct two-source fetch status', () {
+    test('marks TJK HTTP 403 as blocked instead of parsing it', () async {
+      final api = DirectRaceApi(client: MockClient((request) async =>
+          http.Response('Access denied', 403)));
+      addTearDown(api.close);
+
+      await expectLater(
+        api.fetchVenues('2026-12-18'),
+        throwsA(isA<Exception>().having(
+          (error) => error.toString(),
+          'message',
+          contains('TJK_SOURCE_BLOCKED'),
+        )),
+      );
+    });
+
+    test('marks Ganyan Canavarı HTTP 429 as blocked with no raw content', () async {
+      final api = DirectRaceApi(client: MockClient((request) async =>
+          http.Response('rate limited', 429)));
+      addTearDown(api.close);
+
+      final result = (await api.fetchComparisonSources(
+        date: '2026-12-18',
+        venue: 'Antalya',
+        races: _races(),
+      )).single;
+
+      expect(result['id'], 'ganyan_canavari');
+      expect(result['status'], 'blocked');
+      expect(result['httpStatus'], 429);
+      expect(result['excerpt'], '');
+      expect(result['parsedCount'], 0);
+    });
+
+    test('marks Ganyan Canavarı JavaScript loading shell as missing', () async {
+      final api = DirectRaceApi(client: MockClient((request) async =>
+          http.Response('<html><body>Yükleniyor..Lütfen Bekleyiniz</body></html>', 200)));
+      addTearDown(api.close);
+
+      final result = (await api.fetchComparisonSources(
+        date: '2026-12-18',
+        venue: 'Antalya',
+        races: _races(),
+      )).single;
+
+      expect(result['status'], 'missing');
+      expect(result['excerpt'], '');
+      expect(result['parsedCount'], 0);
+    });
+
+    test('verifies Ganyan only when date, venue and multiple TJK horses match', () async {
+      final api = DirectRaceApi(client: MockClient((request) async =>
+          http.Response(
+            '<html><body>18.12.2026 Antalya At A At B Yarış Programı</body></html>',
+            200,
+          )));
+      addTearDown(api.close);
+
+      final result = (await api.fetchComparisonSources(
+        date: '2026-12-18',
+        venue: 'Antalya',
+        races: _races(),
+      )).single;
+
+      expect(result['status'], 'verified');
+      expect(result['parsedCount'], 2);
+      expect(result['excerpt'], contains('At A'));
+    });
+  });
+
   group('DirectRaceApi Gemini transport and strict validation', () {
     test('uses mocked Gemini HTTP and accepts six consecutive valid legs', () async {
       var requests = 0;
