@@ -74,6 +74,16 @@ describe("parseTjkPdfLines fixtures", () => {
     expect(parsed[0].runners).toHaveLength(1);
   });
 
+
+  it.each(["YÅž", "YÃ…", "YÄ°"])("does not invent a race from a mojibake YŞ/YK heading (%s)", (brokenToken) => {
+    const parsed = parseTjkPdfLines([
+      `2 3 ${brokenToken}. İNGİLİZLER`,
+      runnerLine(1),
+    ]);
+
+    expect(parsed).toHaveLength(0);
+  });
+
   it("does not emit a race card when the PDF heading has no runner rows", () => {
     const parsed = parseTjkPdfLines([
       "4 3 YŞ. İNGİLİZLER",
