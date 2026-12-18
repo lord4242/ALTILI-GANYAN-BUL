@@ -19,6 +19,8 @@ jobs:
           node-version: 22
       - name: Install dependencies
         run: npm install
+      - name: Run PDF parser and sixli fixture tests
+        run: npm test
       - name: TypeScript and Worker bundle validation
         run: npx wrangler deploy --dry-run --config wrangler.jsonc
       - name: Verify critical data-integrity guards
