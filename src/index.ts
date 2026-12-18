@@ -83,7 +83,7 @@ function raceTimeMinutes(value: string | null): number | null {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 }
 
-function completeSixliCount(races: Race[]): number {
+export function completeSixliCount(races: Race[]): number {
   const ordered = [...races].sort((a, b) => a.number - b.number);
   return [
     { pool: 1, firstRace: 1, lastRace: 6 },
@@ -986,7 +986,7 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
     return [];
   }
 }
-function parseTjkPdfLines(lines: string[]): Race[] {
+export function parseTjkPdfLines(lines: string[]): Race[] {
   const races: Race[] = [];
   let current: Race | null = null;
   let pendingSixliNumber: number | null = null;
