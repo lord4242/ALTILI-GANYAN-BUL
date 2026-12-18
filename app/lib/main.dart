@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'api_failure.dart';
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
@@ -131,13 +132,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   String _poolKey({int? sixliNumber}) =>
       '${_isoDate(raceDate)}|${selectedVenueId ?? ''}|${sixliNumber ?? selectedSixliNumber}';
 
-  String _apiFailureMessage(Map<String, dynamic> data, String fallback) {
-    final String code = (data['errorCode'] ?? data['error'] ?? '').toString();
-    if (code == 'BLOCKED_NO_D1_BINDING') {
-      return 'TJK verisi sunucuda D1 veri tabanı bağlantısı olmadığı için güvenlik amacıyla kapalı. Bu geçici bir ağ hatası değil; D1 bağlantısı ve veri senkronizasyonu tamamlanana kadar program/analiz/kupon üretilemez. (BLOCKED_NO_D1_BINDING)';
-    }
-    return data['message']?.toString() ?? fallback;
-  }
+  String _apiFailureMessage(Map<String, dynamic> data, String fallback) =>
+      apiFailureMessage(data, fallback);
 
   static const String _savedCouponsStorageKey = 'saved_sixli_coupons_v1';
 
@@ -398,14 +394,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       ).timeout(const Duration(seconds: 180)); // Worker/TJK PDF akışı 35 saniyeyi aşabilir.
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
-        final String userMessage = _apiFailureMessage(data, 'TJK programı alınamadı.');
-        final dynamic diagnosticData = data['diagnostics'];
-        final String diagnosticText = diagnosticData is Map
-            ? const JsonEncoder.withIndent('  ').convert(diagnosticData)
-            : '';
-        throw Exception(diagnosticText.isEmpty
-            ? userMessage
-            : '$userMessage\\nTEKNİK TEŞHİS:\\n$diagnosticText');
+        throw Exception(formatApiFailure(data, 'TJK programı alınamadı.'));
       }
       final List<dynamic> rows = data['venues'] as List<dynamic>? ?? <dynamic>[];
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
@@ -606,6 +595,65 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
               message,
               style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sourceStatusCard() {
+    final bool tjkAvailable = venues.isNotEmpty || programRaces.isNotEmpty;
+    final String tjkStatus = loadingVenues || loadingRaces
+        ? 'Yükleniyor'
+        : tjkAvailable
+            ? 'Program verisi alındı'
+            : 'Beklemede · D1 bağlantısı gerekli';
+    const List<String> comparisonSources = <String>[
+      'Fanatik Hipodrom',
+      'Puanlı Altılı Bülten',
+      'eBayi',
+      'İstinye Ganyan',
+      'Altılı Ganyan',
+      'Hipodrom Hazır Kuponlar',
+    ];
+    Widget sourceRow(String name, String status, {bool primary = false}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          children: <Widget>[
+            Expanded(child: Text(name, style: TextStyle(
+              color: primary ? goldBright : Colors.white,
+              fontSize: 12,
+              fontWeight: primary ? FontWeight.w900 : FontWeight.w600,
+            ))),
+            const SizedBox(width: 8),
+            Flexible(child: Text(status, textAlign: TextAlign.end,
+              style: const TextStyle(color: Colors.white60, fontSize: 10))),
+          ],
+        ),
+      );
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: borderCol),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const Text('VERİ KAYNAKLARI',
+            style: TextStyle(color: gold, fontSize: 13, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 5),
+          sourceRow('TJK · Ana kaynak', tjkStatus, primary: true),
+          const Divider(height: 10, color: borderCol),
+          ...comparisonSources.map((name) => sourceRow(name, 'Beklemede · veri yok')),
+          const SizedBox(height: 3),
+          const Text(
+            'Karşılaştırma kaynaklarından doğrulanmış veri gelmeden oran, tahmin veya kupon gösterilmez.',
+            style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.3),
           ),
         ],
       ),
@@ -977,6 +1025,8 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
               _header(),
               const SizedBox(height: 8),
               _raceSelector(),
+              const SizedBox(height: 8),
+              _sourceStatusCard(),
               const SizedBox(height: 8),
               if (loadingRaces || (programRaces.isEmpty && racesMessage.isNotEmpty)) ...<Widget>[
                 _raceStatusCard(),
