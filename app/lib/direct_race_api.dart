@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 /// The existing Worker is the sole TJK transport; Gemini calls remain injectable.
