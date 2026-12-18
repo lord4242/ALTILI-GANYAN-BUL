@@ -198,6 +198,18 @@ class DirectRaceApi {
     if (!races.any((r) => r['sixliNumber'] == 2) && starts.length >= 2) {
       starts[1]['sixliNumber'] = 2;
     }
+    // A TJK sixli marker identifies the first leg. Carry that verified pool
+    // identity across the following five consecutive, non-empty official races.
+    for (final start in starts) {
+      final pool = start['sixliNumber'] as int?;
+      if (pool == null) continue;
+      final first = start['number'] as int;
+      for (var offset = 0; offset < 6; offset++) {
+        final leg = races.where((r) => r['number'] == first + offset).firstOrNull;
+        if (leg == null || (leg['runners'] as List).isEmpty) break;
+        leg['sixliNumber'] = pool;
+      }
+    }
     return races;
   }
 
@@ -210,10 +222,11 @@ class DirectRaceApi {
               node.querySelector('[class*="gunluk-GunlukYarisProgrami-AtAdi"]') != null)) {
         return node;
       }
-      final nested = node.querySelector(
-        'table:has([class*="gunluk-GunlukYarisProgrami-AtAdi"])',
-      );
-      if (nested != null) return nested;
+      for (final candidate in node.querySelectorAll('table')) {
+        if (candidate.outerHtml.contains('gunluk-GunlukYarisProgrami-AtAdi')) {
+          return candidate;
+        }
+      }
       node = node.nextElementSibling;
     }
     return null;
