@@ -23,12 +23,6 @@ class DirectRaceApi {
     'Referer': 'https://ebayi.org/',
   };
 
-  String _tjkDate(String isoDate) {
-    final p = isoDate.split('-');
-    if (p.length != 3) throw FormatException('Geçersiz tarih: $isoDate');
-    return '${p[2]}/${p[1]}/${p[0]}';
-  }
-
   final Map<String, ({dynamic body, DateTime expiresAt})> _cache = {};
   Future<void> _requestQueue = Future<void>.value();
   DateTime _nextRequestAt = DateTime.fromMillisecondsSinceEpoch(0);
