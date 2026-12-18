@@ -485,10 +485,10 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         }
       }
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
-      setState(()=>{allRaceAnalyses=analyses,allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='read').length}/6 karşılaştırma kaynağı doğrulandı.',analyzingAllRaces=false});
+      setState(() { allRaceAnalyses=analyses; allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='read').length}/6 karşılaştırma kaynağı doğrulandı.'; analyzingAllRaces=false; });
     } catch(error){
       if(!mounted||requestId!=_analysisRequestId)return;
-      setState(()=>{allRaceAnalysisMessage='Doğrudan analiz başarısız: $error',analyzingAllRaces=false});
+      setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error'; analyzingAllRaces=false; });
     }
   }
 
@@ -803,14 +803,14 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Future<void> _checkProvider() async {
     if(!mounted)return;
-    setState(()=>{checkingProvider=true,serverReachable=false,providerConfigured=false,providerMessage='Doğrudan Gemini bağlantısı bekleniyor'});
+    setState(() { checkingProvider=true; serverReachable=false; providerConfigured=false; providerMessage='Doğrudan Gemini bağlantısı bekleniyor'; });
     try {
       await _directApi.gemini('Return only JSON: {"ok":true}');
       if(!mounted)return;
-      setState(()=>{providerConfigured=true,serverReachable=true,checkingProvider=false,providerMessage='Gemini API yanıt verdi'});
+      setState(() { providerConfigured=true; serverReachable=true; checkingProvider=false; providerMessage='Gemini API yanıt verdi'; });
     } catch(error) {
       if(!mounted)return;
-      setState(()=>{providerConfigured=false,serverReachable=false,checkingProvider=false,providerMessage='Gemini hazır değil: $error'});
+      setState(() { providerConfigured=false; serverReachable=false; checkingProvider=false; providerMessage='Gemini hazır değil: $error'; });
     }
   }
 
@@ -870,7 +870,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     if(budget<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Geçerli bir kupon bütçesi gir.')));return;}
     final scenario=_nextRiskScenario, requestId=++_couponRequestId, key=_poolKey();
     final snapshotDate=_isoDate(raceDate);
-    setState(()=>{generatingCoupon=true,_couponGenerationCount++});
+    setState(() { generatingCoupon=true; _couponGenerationCount++; });
     try{
       final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
       if(venue==null)throw Exception('TJK hipodromu seçilmedi.');
@@ -895,7 +895,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         generated.add(chosen);
       }
       _savedSelectionsByPool[key]=generated;_readyPoolKeys.add(key);await _persistSavedCoupons();
-      if(mounted)setState(()=>{for(var i=0;i<6;i++)selections[i]..clear()..addAll(generated[i]),couponReady=true});
+      if(mounted)setState(() { for(var i=0;i<6;i++){ selections[i]..clear()..addAll(generated[i]); } couponReady=true; });
     }catch(error){
       if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor:panelLight,content:Text('Kupon oluşturulamadı: $error')));
     }finally{if(mounted&&requestId==_couponRequestId)setState(()=>generatingCoupon=false);}
