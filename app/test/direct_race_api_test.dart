@@ -78,6 +78,7 @@ void main() {
         expect(request.url.queryParameters['key'], 'fixture-only-key');
         final payload = jsonDecode(request.body) as Map<String, dynamic>;
         expect(payload['contents'], isA<List>());
+        expect((payload['contents'] as List).first['parts'].first['text'], contains('Azami kupon bütçesi: 100.0 TL'));
         return _geminiResponse(_validPicks());
       });
       final api = DirectRaceApi(client: client, geminiApiKey: 'fixture-only-key');
@@ -90,6 +91,7 @@ void main() {
         races: _races(),
         scenario: 'test',
         research: const [],
+        maxBudgetTL: 100,
       );
 
       expect(requests, 1);
@@ -114,6 +116,7 @@ void main() {
           races: _races(),
           scenario: 'test',
           research: const [],
+          maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
           (error) => error.toString(),
@@ -141,6 +144,7 @@ void main() {
           races: _races().take(5).toList(),
           scenario: 'test',
           research: const [],
+          maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
           (error) => error.toString(),
@@ -167,6 +171,7 @@ void main() {
           races: _races(),
           scenario: 'test',
           research: const [],
+          maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
           (error) => error.toString(),
