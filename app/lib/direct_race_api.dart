@@ -246,12 +246,21 @@ class DirectRaceApi {
         : dateText;
     final names = races.expand((race) => (race['runners'] as List)
       .map((runner) => (runner as Map)['name'].toString())).toSet();
-    return Future.wait(comparisonSources.map((source) async {
+    final results = await Future.wait(comparisonSources.map((source) async {
+      final timer = Stopwatch()..start();
       try {
         final response = await _client.get(Uri.parse(source['url']!), headers: _headers)
           .timeout(const Duration(seconds: 12));
-        if (response.statusCode != 200) return {...source, 'status':'unavailable', 'error':'HTTP ${response.statusCode}'};
-        final text = html_parser.parse(response.body).body?.text ?? '';
+        timer.stop();
+        if (response.statusCode != 200) {
+          return {...source, 'status':'unavailable', 'httpStatus':response.statusCode,
+            'latencyMs':timer.elapsedMilliseconds, 'parsedCount':0,
+            'error':'HTTP ${response.statusCode}'};
+        }
+        final html = utf8.decode(response.bodyBytes, allowMalformed: true);
+        final document = html_parser.parse(html);
+        document.querySelectorAll('script,style,noscript').forEach((e) => e.remove());
+        final text = document.body?.text.replaceAll(RegExp(r'\\s+'), ' ').trim() ?? '';
         final normalized = text.toLowerCase();
         final matched = names.where((name) => normalized.contains(name.toLowerCase())).length;
         final isYenibeygir = source['id'] == 'yenibeygir';
@@ -259,23 +268,31 @@ class DirectRaceApi {
         final dateMatched = normalized.contains(pageDate.toLowerCase());
         final venueMatched = normalized.contains(venue.toLowerCase());
         final verified = dateMatched && venueMatched && matched >= 2;
-        // Send readable content from every site; preserve verification metadata.
         final excerptLimit = source['id'] == 'yenibeygir' ||
                 source['id'] == 'ganyan_canavari' ? 10000 : 6000;
-        final excerpt = text.trim().isEmpty ? '' :
-            text.substring(0, text.length > excerptLimit ? excerptLimit : text.length);
+        final excerpt = text.length > excerptLimit ? text.substring(0, excerptLimit) : text;
         final hasReadableData = excerpt.length >= 80;
-        return {...source,
+        final result = <String, dynamic>{...source,
           'status': verified ? 'verified' : (hasReadableData ? 'unverified' : 'no_readable_data'),
+          'httpStatus':response.statusCode,
+          'latencyMs':timer.elapsedMilliseconds,
+          'parsedCount':matched,
           'dateMatched': dateMatched,
           'venueMatched': venueMatched,
           'matchedHorseCount': matched,
           'excerpt': excerpt,
           if (!verified) 'warning':'İçerik Gemini’ye gönderildi; tarih, hipodrom ve at eşleşmesi tam doğrulanmadı.'};
+        print('[race-source] ${source['id']} status=${result['status']} latency_ms=${timer.elapsedMilliseconds} parsed_count=$matched chars=${excerpt.length}');
+        return result;
       } catch (error) {
-        return {...source, 'status':'unavailable', 'error':error.toString()};
+        timer.stop();
+        final result = <String, dynamic>{...source, 'status':'unavailable',
+          'latencyMs':timer.elapsedMilliseconds, 'parsedCount':0, 'error':error.toString()};
+        print('[race-source] ${source['id']} status=unavailable latency_ms=${timer.elapsedMilliseconds} parsed_count=0 error=$error');
+        return result;
       }
     }));
+    return results;
   }
 
   Future<List<Map<String, dynamic>>> generatePicks({
@@ -303,6 +320,12 @@ class DirectRaceApi {
         throw Exception('Altı ayak sıralaması veya at listesi doğrulanamadı.');
       }
     }
+    final verifiedSources = research.where((source) => source['status'] == 'verified').length;
+    final readableSources = research.where((source) =>
+        source['status'] == 'verified' || source['status'] == 'unverified').length;
+    if (verifiedSources == 0 || readableSources == 0) {
+      throw Exception('Kaynak verisi eksik: 8 karşılaştırma sitesinden en az biri tarih, hipodrom ve at bilgileriyle doğrulanmadan Gemini kupon üretemez.');
+    }
     final allowed = races.map((race) => (race['runners'] as List)
         .map((runner) => (runner as Map)['number'] as int)
         .toSet()).toList();
@@ -319,6 +342,7 @@ Koşular: ${jsonEncode(races)}\nSekiz web kaynağının tamamından alınan sayf
 Tüm kaynakları ayrı ayrı incele. Yalnızca status=verified olan kaynakların bugünkü tarih/hipodrom/at bilgilerini doğrulanmış kabul et. status=unverified içerikleri ek görüş/istatistik olarak değerlendir; güncel yarış verisi olduklarını varsayma. status=no_readable_data veya unavailable kaynaklardan veri uydurma. Hangi kaynağın hangi bilgiyi desteklediğini gerekçende belirt.
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
+    print('[gemini] prompt_chars=${prompt.length} verified_sources=$verifiedSources readable_sources=$readableSources total_sources=${research.length}');
     final uri = Uri.https('generativelanguage.googleapis.com',
         '/v1beta/models/$_geminiModel:generateContent', {'key': _geminiKey});
     final response = await _client
@@ -338,6 +362,8 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
       throw Exception('Gemini API HTTP ${response.statusCode}: ${response.body.substring(0, response.body.length > 500 ? 500 : response.body.length)}');
     }
     final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final finishReason = (((decoded['candidates'] as List?)?.first as Map?)?['finishReason'])?.toString() ?? 'unknown';
+    print('[gemini] http_status=${response.statusCode} finish_reason=$finishReason');
     final text = (((decoded['candidates'] as List?)?.first as Map?)?['content'] as Map?)?['parts'];
     if (text is! List || text.isEmpty || text.first['text'] is! String) {
       throw Exception('Gemini yanıtında JSON metni bulunamadı.');
