@@ -299,7 +299,7 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   return normalizeSixliPoolNumbers(races.length ? races : sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces);
 }
 
-async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
+async function getVenueRaceStatus(venue: Venue, date: string, env: Env): Promise<Venue & {
   hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null;
   upcomingRaceCount: number; hasSixliProgram: boolean; raceCount: number;
   runnerCount: number; dataError?: string;
@@ -307,8 +307,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
   raceSummary: Array<{ number: number; runners: number; sixliNumber: number | null; sixliEvidence: string[] }>;
 }> {
   try {
-    const enriched = await enrichVenueProgram(venue);
-    const races = await fetchVenueRaces(enriched);
+    const races = await getTjkRacesFromD1(date, venue.id, env);
     const clock = getIstanbulClockMinutes();
     const timedRaces = races
       .map(race => ({ race, minutes: raceTimeMinutes(race.time) }))
@@ -318,7 +317,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       .sort((a, b) => a.minutes! - b.minutes!);
     const past = timedRaces.filter(item => item.minutes! < clock);
     return {
-      ...enriched,
+      ...venue,
       hasUpcomingRaces: upcoming.length > 0,
       hasPastRaces: timedRaces.length > 0 && upcoming.length === 0 && past.length > 0,
       nextRaceTime: upcoming[0]?.race.time ?? null,
@@ -326,7 +325,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       hasSixliProgram: completeSixliCount(races) > 0,
       raceCount: races.length,
       runnerCount: races.reduce((total, race) => total + race.runners.length, 0),
-      diagnostics: { comparison: raceSourceComparisons.get(raceSourceComparisonKey(enriched)) ?? buildRaceSourceComparison(races, []) },
+      diagnostics: { comparison: raceSourceComparisons.get(raceSourceComparisonKey(venue)) ?? buildRaceSourceComparison(races, []) },
       raceSummary: races.map(race => ({
         number: race.number, runners: race.runners.length, sixliNumber: race.sixliNumber ?? null,
         sixliEvidence: (race.sixliEvidence || []).slice(0, 2),
@@ -436,7 +435,7 @@ function makeCodedError(code: string, message?: string): Error {
 
 function isMissingSnapshotTableError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? "");
-  return /no such table:\\s*tjk_programme_snapshots/i.test(msg);
+  return /no such table:\s*tjk_programme_snapshots/i.test(msg);
 }
 
 // Only an authorized sync/cron path may call this writer; never expose it
@@ -1569,7 +1568,7 @@ export default {
           eligibleVenues = [];
           const venueDiagnostics: Array<Record<string, unknown>> = [];
           for (const venue of venues) {
-            const status = await getVenueRaceStatus(venue);
+            const status = await getVenueRaceStatus(venue, isoDate, env);
             if (status.hasSixliProgram) eligibleVenues.push(status);
             venueDiagnostics.push({
               venue: venue.name, venueId: venue.id, raceCount: status.raceCount,
@@ -1604,9 +1603,8 @@ export default {
         let races: Race[] = [];
         let comparison: RaceSourceComparison = buildRaceSourceComparison([], []);
         if (requestedId) {
-          selected = [await enrichVenueProgram(selected[0])];
           try {
-            races = await fetchVenueRaces(selected[0]);
+            races = await getTjkRacesFromD1(isoDate, selected[0].id, env);
             comparison = raceSourceComparisons.get(raceSourceComparisonKey(selected[0])) ?? buildRaceSourceComparison(races, []);
             races = await inferSixliStartsWithGemini(env, isoDate, selected[0].name, races);
             if (!races.length) {
@@ -1718,7 +1716,7 @@ export default {
         const venues = await getTjkVenues(dateToTjk(isoDate)!, env);
         const venue = venues.find(item => item.id === body.venueId);
         if (!venue) return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Hipodrom bu tarihin TJK programında bulunamadı." }, 404);
-        const races = await fetchVenueRaces(venue);
+        const races = await getTjkRacesFromD1(isoDate, venue.id, env);
         if (!races.length) return json({ ok: false, error: "RACE_DATA_UNAVAILABLE", message: "TJK programından analiz edilebilir koşu verisi alınamadı." }, 503);
         const scenario = normalizeScenario(body.scenario);
         const domestic = isDomesticVenue(venue.name);
@@ -1801,7 +1799,7 @@ export default {
         const scanErrors: string[] = [];
         for (const candidateVenue of candidateVenues) {
           try {
-            const rawParsed = await fetchVenueRaces(candidateVenue);
+            const rawParsed = await getTjkRacesFromD1(isoDate, candidateVenue.id, env);
             const parsed = await inferSixliStartsWithGemini(env, isoDate, candidateVenue.name, rawParsed);
             if (parsed.length < 6) { scanErrors.push(candidateVenue.name + ": TJK koşu tablosu okunamadı"); continue; }
             const startIndex = parsed.findIndex(r => r.sixliNumber === selectedSixliNumber);
