@@ -30,7 +30,7 @@ class DirectRaceApi {
   String _compactDate(String isoDate) {
     final parts = isoDate.split('-');
     if (parts.length != 3) throw FormatException('Geçersiz tarih: $isoDate');
-    return '\${parts[0]}\${parts[1]}\${parts[2]}';
+    return '${parts[0]}${parts[1]}${parts[2]}';
   }
 
   Future<dynamic> _getEbayiJson(Uri uri) async {
@@ -62,7 +62,7 @@ class DirectRaceApi {
             continue;
           }
         }
-        throw Exception('eBayi veri isteği HTTP \${response.statusCode}');
+        throw Exception('eBayi veri isteği HTTP ${response.statusCode}');
       }
       throw Exception('eBayi JSON yanıtı alınamadı.');
     } finally {
@@ -171,7 +171,7 @@ class DirectRaceApi {
     final code = (venue['code'] ?? venue['id'])?.toString().trim();
     if (code == null || code.isEmpty) throw Exception('eBayi hipodrom kodu eksik.');
     final date = _compactDate(isoDate);
-    final uri = Uri.https('ebayi.tjk.org', '/s/d/program/$date/full/\${code.toUpperCase()}.json');
+    final uri = Uri.https('ebayi.tjk.org', '/s/d/program/$date/full/${code.toUpperCase()}.json');
     final payload = await _getEbayiJson(uri);
     if (payload is! Map || payload['kosular'] is! List) {
       throw Exception('eBayi program JSON içinde koşu listesi bulunamadı ($code).');
@@ -202,7 +202,7 @@ class DirectRaceApi {
       }
       if (runners.isEmpty) continue;
       runners.sort((a, b) => (a['number'] as int).compareTo(b['number'] as int));
-      final raceText = '\${rawRace['BAHISLER_TR'] ?? ''} \${rawRace['BILGI_TR'] ?? ''}';
+      final raceText = '${rawRace['BAHISLER_TR'] ?? ''} ${rawRace['BILGI_TR'] ?? ''}';
       final pool = _poolNumber(raceText);
       races.add({
         'number': raceNumber,
@@ -405,7 +405,7 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
     final code = (venue['code'] ?? venue['id'])?.toString().trim();
     if (code == null || code.isEmpty) throw Exception('eBayi hipodrom kodu eksik.');
     final date = _compactDate(isoDate);
-    final uri = Uri.https('ebayi.tjk.org', '/s/d/program/$date/full/\${code.toUpperCase()}.json');
+    final uri = Uri.https('ebayi.tjk.org', '/s/d/program/$date/full/${code.toUpperCase()}.json');
     final payload = await _getEbayiJson(uri);
     if (payload is! Map || payload['kosular'] is! List) {
       throw Exception('eBayi program JSON içinde koşu listesi bulunamadı ($code).');
@@ -436,7 +436,7 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
       }
       if (runners.isEmpty) continue;
       runners.sort((a, b) => (a['number'] as int).compareTo(b['number'] as int));
-      final raceText = '\${rawRace['BAHISLER_TR'] ?? ''} \${rawRace['BILGI_TR'] ?? ''}';
+      final raceText = '${rawRace['BAHISLER_TR'] ?? ''} ${rawRace['BILGI_TR'] ?? ''}';
       final pool = _poolNumber(raceText);
       races.add({
         'number': raceNumber,
@@ -641,7 +641,7 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
     final code = (venue['code'] ?? venue['id'])?.toString().trim();
     if (code == null || code.isEmpty) throw Exception('eBayi hipodrom kodu eksik.');
     final date = _compactDate(isoDate);
-    final uri = Uri.https('ebayi.tjk.org', '/s/d/program/$date/full/\${code.toUpperCase()}.json');
+    final uri = Uri.https('ebayi.tjk.org', '/s/d/program/$date/full/${code.toUpperCase()}.json');
     final payload = await _getEbayiJson(uri);
     if (payload is! Map || payload['kosular'] is! List) {
       throw Exception('eBayi program JSON içinde koşu listesi bulunamadı ($code).');
@@ -672,7 +672,7 @@ Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]
       }
       if (runners.isEmpty) continue;
       runners.sort((a, b) => (a['number'] as int).compareTo(b['number'] as int));
-      final raceText = '\${rawRace['BAHISLER_TR'] ?? ''} \${rawRace['BILGI_TR'] ?? ''}';
+      final raceText = '${rawRace['BAHISLER_TR'] ?? ''} ${rawRace['BILGI_TR'] ?? ''}';
       final pool = _poolNumber(raceText);
       races.add({
         'number': raceNumber,
