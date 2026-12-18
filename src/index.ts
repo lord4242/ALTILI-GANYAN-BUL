@@ -1232,12 +1232,18 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
       if (!response.ok) continue;
       const bytes = new Uint8Array(await response.arrayBuffer());
       const parsed = parseTjkPdfLines(await extractTjkPdfLines(bytes));
-      if (parsed.length) parsedVariants.push(parsed);
+      if (parsed.length) {
+        parsedVariants.push(parsed);
+        // Prefer the first usable official PDF (the compact PDFOzet is first).
+        // Parsing two complete PDFs for every meeting can exceed the Workers
+        // CPU budget (error 1102), especially when /api/races lists all venues.
+        // The full PDF remains a fallback only when the compact copy has no
+        // parseable race cards at all.
+        break;
+      }
     } catch { /* Try the next official TJK PDF variant. */ }
   }
-  // TJK's compact and full programme PDFs are complementary: the compact
-  // copy can contain race headings/cards omitted by the two-column full PDF.
-  // Merge only source-parsed runners; never synthesize a race or a horse.
+  // Merge source-parsed runners only; never synthesize a race or a horse.
   const merged = new Map<number, Race>();
   for (const variant of parsedVariants) {
     for (const race of variant) {
