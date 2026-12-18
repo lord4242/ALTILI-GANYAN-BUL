@@ -367,8 +367,18 @@ async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
   if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
   const pending = inFlightVenueFetches.get(isoDate);
   if (pending) return cloneVenues(await pending);
-  // Durable programme reads come only from the date-matched D1 snapshot.
-  const operation = getTjkVenuesFromD1(isoDate, env);
+  // Prefer durable D1 snapshots, but retain the original official TJK
+  // HTML discovery path when D1 is absent, unconfigured, or has no date row.
+  const operation = (async () => {
+    try {
+      return await getTjkVenuesFromD1(isoDate, env);
+    } catch (error) {
+      const code = (error as Error & { code?: string })?.code;
+      if (!["BLOCKED_NO_D1_BINDING", "D1_PROGRAMME_STORE_NOT_CONFIGURED", "TJK_PROGRAMME_SNAPSHOT_NOT_FOUND"].includes(code || "")) throw error;
+      console.warn("[tjk-d1-fallback]", code, "using official TJK HTML discovery");
+      return getTjkVenuesUncached(isoDate);
+    }
+  })();
   inFlightVenueFetches.set(isoDate, operation);
   try {
     const venues = await operation;
@@ -570,12 +580,27 @@ async function getTjkVenuesFromD1(date: string, env: Env): Promise<Venue[]> {
   }));
 }
 
+async function fetchOfficialTjkRacesFallback(date: string, venueId: string): Promise<Race[]> {
+  const venues = await getTjkVenuesUncached(date);
+  const discovered = venues.find((venue) => venue.id === venueId);
+  if (!discovered) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND", "Seçilen hipodrom TJK'nın bu tarihli resmi programında bulunamadı.");
+  const venue = await enrichVenueProgram(discovered);
+  const races = await fetchVenueRaces(venue);
+  if (!races.length) throw makeCodedError("TJK_PUBLIC_PROGRAM_UNAVAILABLE", "TJK HTML/PDF kaynağından ayrıştırılabilir koşu verisi alınamadı.");
+  if (races.some((race) => !Array.isArray(race.runners) || race.runners.length === 0)) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "TJK HTML/PDF fallback verisi eksik koşucu içeriyor.");
+  }
+  return normalizeSixliPoolNumbers(races);
+}
+
 async function getTjkRacesFromD1(
   date: string,
   venueId: string,
   env: Env,
 ): Promise<Race[]> {
-  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
+  if (!env.DB) return fetchOfficialTjkRacesFallback(isoDate, venueId);
 
   let row: { races_json: string; race_count: number; runner_count: number } | null;
   try {
@@ -591,12 +616,13 @@ async function getTjkRacesFromD1(
     }>();
   } catch (err) {
     if (isMissingSnapshotTableError(err)) {
-      throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+      console.warn("[tjk-d1-fallback]", "D1_PROGRAMME_STORE_NOT_CONFIGURED", "using official TJK HTML/PDF parser");
+      return fetchOfficialTjkRacesFallback(isoDate, venueId);
     }
     throw err;
   }
 
-  if (!row) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND");
+  if (!row) return fetchOfficialTjkRacesFallback(isoDate, venueId);
 
   let races: Race[];
   try {
