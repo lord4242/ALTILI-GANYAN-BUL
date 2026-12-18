@@ -457,12 +457,12 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     final requestId=++_analysisRequestId, date=_isoDate(raceDate);
     final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
     if(venue==null)return;
-    setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Yenibeygir ve karşılaştırma kaynakları Gemini için doğrulanıyor...'; });
+    setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Ganyan Canavarı verisi Gemini için doğrulanıyor...'; });
     try{
       final research=await _directApi.fetchComparisonSources(date:date,venue:venue['name'].toString(),races:races);
       final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',research:research,maxBudgetTL:budget);
       if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
-      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • ${research.where((s)=>s['status']=='verified').length}/${DirectRaceApi.comparisonSources.length} kaynak doğrulandı, ${research.where((s)=>s['status']=='unverified').length} kaynak ek analizde; ${research.where((s)=>s['status']=='unavailable'||s['status']=='no_readable_data').length} kaynak veri vermedi.';analyzingAllRaces=false; });
+      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini yanıtı alındı • Ganyan Canavarı: ${research.firstOrNull?['status'] ?? 'veri yok'}.';analyzingAllRaces=false; });
     }catch(error){
       if(!mounted||requestId!=_analysisRequestId)return;
       setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error';analyzingAllRaces=false; });
@@ -513,8 +513,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
             ? 'Program verisi alındı'
             : 'Doğrudan TJK bağlantısı bekleniyor';
     const List<String> comparisonSources = <String>[
-      'Fanatik Hipodrom', 'Puanlı Altılı Bülten', 'eBayi',
-      'İstinye Ganyan', 'Altılı Ganyan', 'Hipodrom Hazır Kuponlar',
+      'Ganyan Canavarı',
     ];
 
     Widget sourceRow(String name, String status, {bool primary = false}) {
@@ -601,7 +600,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 2),
                   const Text(
-                    'Kaynaklar: TJK + 6 · Beklemede',
+                    'Kaynaklar: TJK + Ganyan Canavarı',
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
@@ -614,14 +613,14 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
           ),
           if (_sourcesExpanded) ...<Widget>[
             const SizedBox(height: 5),
-            sourceRow('TJK · Ana kaynak', tjkStatus, primary: true),
+            sourceRow('TJK · Program kaynağı', tjkStatus, primary: true),
             const Divider(height: 10, color: borderCol),
             ...comparisonSources.map(
               (name) => sourceRow(name, 'Beklemede · veri yok'),
             ),
             const SizedBox(height: 3),
             const Text(
-              'Karşılaştırma kaynaklarından doğrulanmış veri gelmeden oran, tahmin veya kupon gösterilmez.',
+              'Gemini analizinde yalnızca Ganyan Canavarı ek kaynağı kullanılır.',
               style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.3),
             ),
           ],
