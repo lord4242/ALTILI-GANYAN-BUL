@@ -287,8 +287,9 @@ class DirectRaceApi {
     if (races.length != 6) {
       throw Exception('Gemini isteği için tam altı doğrulanmış ayak gerekli.');
     }
+    final firstRaceNumber = races.first['number'] as int;
     for (var i = 0; i < races.length; i++) {
-      final expected = (i == 0 ? 1 : (races.first['number'] as int)) + i;
+      final expected = firstRaceNumber + i;
       if ((races[i]['number'] as int) != expected ||
           (races[i]['runners'] as List).isEmpty) {
         throw Exception('Altı ayak sıralaması veya at listesi doğrulanamadı.');
