@@ -273,6 +273,7 @@ class DirectRaceApi {
     required String venue,
     required List<Map<String, dynamic>> races,
     required String scenario,
+    required List<Map<String, dynamic>> research,
   }) async {
     if (!hasGeminiKey) {
       throw Exception('Gemini API anahtarı APK derlemesine eklenmemiş (GEMINI_API_KEY).');
