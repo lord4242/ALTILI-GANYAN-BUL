@@ -113,21 +113,9 @@ class DirectRaceApi {
       if (match == null) continue;
       final raceNumber = int.parse(match.group(1)!);
       final next = index + 1 < headings.length ? headings[index + 1] : null;
-      final sectionNodes = <dynamic>[];
-      var node = heading.parent;
-      while (node != null && node != next?.parent) {
-        sectionNodes.add(node);
-        node = node.parent;
-        if (sectionNodes.length > 80) break;
-      }
-      final sectionText = sectionNodes.map((e) => e.text ?? '').join(' ');
-      final config = heading.parent
-              ?.querySelector('h3.race-config')
-              ?.text
-              .trim() ??
-          '';
       final table = _findRaceTable(heading, next);
       if (table == null) continue;
+      final sectionText = (table.parent?.text ?? table.text).trim();
       final runners = <Map<String, dynamic>>[];
       for (final row in table.querySelectorAll('tr')) {
         final values = <String, String>{};
@@ -164,7 +152,11 @@ class DirectRaceApi {
       if (runners.isEmpty) continue;
       final marker = RegExp(r"([12])\s*\.?\s*6\s*[’']?\s*l[ıi]\s*ganyan", caseSensitive: false)
           .firstMatch(sectionText);
-      final pool = marker == null ? null : int.tryParse(marker.group(1)!);
+      final hasUnnumberedMarker = RegExp(
+        r"6\s*[’']?\s*l[ıi]\s*ganyan[\s\S]{0,100}?bu\s*koşudan\s*başlar",
+        caseSensitive: false,
+      ).hasMatch(sectionText);
+      final pool = marker == null ? (hasUnnumberedMarker ? 1 : null) : int.tryParse(marker.group(1)!);
       final time = RegExp(r'\b(?:[01]?\d|2[0-3])[:.]\d{2}\b')
           .firstMatch(heading.text + ' ' + config)
           ?.group(0);
