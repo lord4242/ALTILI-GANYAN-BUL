@@ -706,7 +706,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
                     maxLines: 1,
                     softWrap: false,
                     overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.end,
+                    textAlign: TextAlign.start,
                     style: TextStyle(color: Colors.white60, fontSize: 10),
                   ),
                 ],
