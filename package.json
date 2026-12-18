@@ -1,17 +1,14 @@
 {
-  "name": "altili-ganyan-bul-worker",
+  "name": "altili-ganyan-bul-parser-tests",
   "private": true,
   "type": "module",
   "dependencies": {
     "unpdf": "2.2.3"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0",
     "vitest": "^3.2.4"
   },
   "scripts": {
-    "deploy": "wrangler deploy --config wrangler.jsonc",
-    "check": "wrangler deploy --dry-run --config wrangler.jsonc",
     "test": "vitest run"
   }
 }
