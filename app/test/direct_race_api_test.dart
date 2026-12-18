@@ -62,7 +62,7 @@ void main() {
 
     test('fails closed when official TJK venue data cannot be parsed', () async {
       final api = DirectRaceApi(client: MockClient((request) async =>
-        http.Response('<html><body>Bakım çalışması</body></html>', 200)));
+        http.Response.bytes(utf8.encode('<html><body>Bakım çalışması</body></html>'), 200, headers: {'content-type': 'text/html; charset=utf-8'})));
       addTearDown(api.close);
       await expectLater(api.fetchVenues('2026-12-18'), throwsA(isA<Exception>()));
     });
