@@ -1,7 +1,7 @@
 // Deploy trigger: ensure the sequential TJK fetch fix is deployed.
 import { extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
-export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string }
+export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; DB?: unknown }
 
 function getGeminiModel(env: Env): string {
   const configured = (env.GEMINI_MODEL || "").trim();
@@ -261,7 +261,7 @@ function normalizeTjkDateInput(value: string): string | null {
   return iso && dateToTjk(iso) ? iso : null;
 }
 
-async function getTjkVenues(date: string): Promise<Venue[]> {
+async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
   const isoDate = normalizeTjkDateInput(date);
   if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
   // Use one canonical key so ISO and TJK-formatted calls share the same cache
@@ -271,6 +271,16 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
   const pending = inFlightVenueFetches.get(isoDate);
   if (pending) return cloneVenues(await pending);
+  // A Worker-local hot-cache hit is safe for this isolate only. Durable D1
+  // reads are intentionally blocked until a real binding and schema exist.
+  if (!env.DB) {
+    const blocked = new Error("BLOCKED_NO_D1_BINDING: D1 binding is not configured; no TJK fetch or synthetic venue fallback was attempted.");
+    (blocked as Error & { code?: string }).code = "BLOCKED_NO_D1_BINDING";
+    throw blocked;
+  }
+  const blocked = new Error("D1_PROGRAMME_STORE_NOT_CONFIGURED: DB binding exists but programme snapshot schema/read path is not configured.");
+  (blocked as Error & { code?: string }).code = "D1_PROGRAMME_STORE_NOT_CONFIGURED";
+  throw blocked;
   const operation = getTjkVenuesUncached(isoDate);
   inFlightVenueFetches.set(isoDate, operation);
   try {
@@ -282,7 +292,7 @@ async function getTjkVenues(date: string): Promise<Venue[]> {
   }
 }
 
-async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
+async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: string): Promise<Venue[]> {
   // getTjkVenuesUncached receives TJK's dd/MM/yyyy date, not the API's ISO date.
   // Accept both forms because this helper may also be called independently.
   const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -358,6 +368,11 @@ async function getTjkVenuesFromOfficialCdn(date: string): Promise<Venue[]> {
 }
 
 async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
+  // Deliberately disabled: the production Worker must not hammer TJK when
+  // upstream returns 429/503. A permissioned external sync must populate D1.
+  // This function remains as the explicit uncached boundary for that future path.
+  throw new Error("BLOCKED_NO_D1_BINDING: direct TJK fetch is disabled; waiting for verified D1 sync.");
+  /*
   // Fetch TJK's first-party daily programme mirrors concurrently. The old
   // sequential 3 x 12s fallback exceeded the mobile app's initial request
   // window before it could even show the venue selector.
@@ -489,6 +504,7 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
     throw new Error("TJK sayfaları HTTP ile alındı fakat hipodrom bağlantısı ayrıştırılamadı. Kaynak teşhisi: " + diagnostics.join(" | ") + " | " + snippets.join(" | "));
   }
   return [...found.values()];
+  */
 }
 
 type Runner = {
@@ -1472,7 +1488,7 @@ export default {
       const tjkDate = dateToTjk(isoDate);
       if (!tjkDate) return json({ ok: false, error: "date must be a valid YYYY-MM-DD date" }, 400);
       try {
-        const venues = await getTjkVenues(tjkDate);
+        const venues = await getTjkVenues(tjkDate, env);
         const requestedId = url.searchParams.get("venueId");
         const sixliOnly = url.searchParams.get("sixliOnly") === "1";
         // The mobile venue picker must show only meetings with a fully
@@ -1627,7 +1643,7 @@ export default {
         const body = await request.json() as { date?: string; venueId?: string; scenario?: string };
         const isoDate = body.date ?? getIstanbulDateISO();
         if (!dateToTjk(isoDate) || !body.venueId) return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih ve hipodrom gerekli." }, 400);
-        const venues = await getTjkVenues(dateToTjk(isoDate)!);
+        const venues = await getTjkVenues(dateToTjk(isoDate)!, env);
         const venue = venues.find(item => item.id === body.venueId);
         if (!venue) return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Hipodrom bu tarihin TJK programında bulunamadı." }, 404);
         const races = await fetchVenueRaces(venue);
@@ -1701,7 +1717,7 @@ export default {
         const tjkDate = dateToTjk(isoDate);
         if (!tjkDate || !Number.isFinite(body.budget) || (body.budget ?? 0) <= 0 || (body.budget ?? 0) > 100000 || (body.sixliNumber !== undefined && body.sixliNumber !== 1 && body.sixliNumber !== 2) || (body.venueId !== undefined && (typeof body.venueId !== "string" || body.venueId.length > 40)))
           return json({ ok: false, error: "INVALID_INPUT", message: "Geçerli tarih, 1-100000 arası bütçe, geçerli altılı numarası ve hipodrom gerekli." }, 400);
-        const venues = await getTjkVenues(tjkDate);
+        const venues = await getTjkVenues(tjkDate, env);
         const candidateVenues = body.venueId ? venues.filter(v => v.id === body.venueId) : venues;
         if (body.venueId && candidateVenues.length === 0)
           return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM" }, 404);
