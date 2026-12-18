@@ -1128,7 +1128,12 @@ function parseTjkPdfLines(lines: string[]): Race[] {
   const equipment = /^(KG|DB|SK|K|SG|GKR|OG|AP|YP|TS|H|KGK|DBSK|SKG)$/i;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const heading = line.match(/(?:^|\s)(?:Race\s*)?(\d{1,2})\s*\.?\s*(?:Koşu|Race)\b/i);
+    // PDF text extraction may place the race number and the word "Koşu"
+    // on adjacent positioned lines. Inspect a short forward window as well
+    // as the current line so a split heading cannot silently drop a whole race.
+    const headingWindow = lines.slice(i, Math.min(lines.length, i + 3)).join(" ");
+    const heading = line.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i) ||
+      headingWindow.match(/(?:^|\\s)(?:Race\\s*)?(\\d{1,2})\\s*\\.?\\s*(?:Koşu|Race)\\b/i);
     if (heading) {
       if (current && current.runners.length) races.push(current);
       const n = Number(heading[1]);
