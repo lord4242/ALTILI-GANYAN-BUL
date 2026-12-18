@@ -88,6 +88,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
 
   bool providerConfigured = false;
+  bool _sourcesExpanded = false;
   bool serverReachable = false;
   bool checkingProvider = true;
   String providerMessage = 'Sunucu kontrol ediliyor';
@@ -616,23 +617,46 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       'Altılı Ganyan',
       'Hipodrom Hazır Kuponlar',
     ];
+
     Widget sourceRow(String name, String status, {bool primary = false}) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: <Widget>[
-            Expanded(child: Text(name, style: TextStyle(
-              color: primary ? goldBright : Colors.white,
-              fontSize: 12,
-              fontWeight: primary ? FontWeight.w900 : FontWeight.w600,
-            ))),
+            Expanded(
+              flex: 6,
+              child: Text(
+                name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                softWrap: true,
+                style: TextStyle(
+                  color: primary ? goldBright : Colors.white,
+                  fontSize: 12,
+                  fontWeight: primary ? FontWeight.w900 : FontWeight.w600,
+                ),
+              ),
+            ),
             const SizedBox(width: 8),
-            Flexible(child: Text(status, textAlign: TextAlign.end,
-              style: const TextStyle(color: Colors.white60, fontSize: 10))),
+            Flexible(
+              flex: 5,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  status,
+                  textAlign: TextAlign.end,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white60, fontSize: 10),
+                ),
+              ),
+            ),
           ],
         ),
       );
     }
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(12),
@@ -644,17 +668,50 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          const Text('VERİ KAYNAKLARI',
-            style: TextStyle(color: gold, fontSize: 13, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 5),
-          sourceRow('TJK · Ana kaynak', tjkStatus, primary: true),
-          const Divider(height: 10, color: borderCol),
-          ...comparisonSources.map((name) => sourceRow(name, 'Beklemede · veri yok')),
-          const SizedBox(height: 3),
-          const Text(
-            'Karşılaştırma kaynaklarından doğrulanmış veri gelmeden oran, tahmin veya kupon gösterilmez.',
-            style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.3),
+          InkWell(
+            onTap: () => setState(() => _sourcesExpanded = !_sourcesExpanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: <Widget>[
+                  const Expanded(
+                    child: Text(
+                      'VERİ KAYNAKLARI',
+                      style: TextStyle(
+                        color: gold,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'Kaynaklar: TJK + 6 · Beklemede',
+                    style: TextStyle(color: Colors.white60, fontSize: 10),
+                  ),
+                  const SizedBox(width: 5),
+                  Icon(
+                    _sourcesExpanded ? Icons.expand_less : Icons.expand_more,
+                    color: gold,
+                    size: 20,
+                  ),
+                ],
+              ),
+            ),
           ),
+          if (_sourcesExpanded) ...<Widget>[
+            const SizedBox(height: 5),
+            sourceRow('TJK · Ana kaynak', tjkStatus, primary: true),
+            const Divider(height: 10, color: borderCol),
+            ...comparisonSources.map(
+              (name) => sourceRow(name, 'Beklemede · veri yok'),
+            ),
+            const SizedBox(height: 3),
+            const Text(
+              'Karşılaştırma kaynaklarından doğrulanmış veri gelmeden oran, tahmin veya kupon gösterilmez.',
+              style: TextStyle(color: Colors.white54, fontSize: 10, height: 1.3),
+            ),
+          ],
         ],
       ),
     );
@@ -1018,7 +1075,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       backgroundColor: navy,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 34),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 48),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
