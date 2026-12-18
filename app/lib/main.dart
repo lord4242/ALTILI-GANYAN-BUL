@@ -131,6 +131,14 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   String _poolKey({int? sixliNumber}) =>
       '${_isoDate(raceDate)}|${selectedVenueId ?? ''}|${sixliNumber ?? selectedSixliNumber}';
 
+  String _apiFailureMessage(Map<String, dynamic> data, String fallback) {
+    final String code = (data['errorCode'] ?? data['error'] ?? '').toString();
+    if (code == 'BLOCKED_NO_D1_BINDING') {
+      return 'TJK verisi sunucuda D1 veri tabanı bağlantısı olmadığı için güvenlik amacıyla kapalı. Bu geçici bir ağ hatası değil; D1 bağlantısı ve veri senkronizasyonu tamamlanana kadar program/analiz/kupon üretilemez. (BLOCKED_NO_D1_BINDING)';
+    }
+    return data['message']?.toString() ?? fallback;
+  }
+
   static const String _savedCouponsStorageKey = 'saved_sixli_coupons_v1';
 
   Future<void> _restoreSavedCoupons() async {
@@ -390,7 +398,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       ).timeout(const Duration(seconds: 180)); // Worker/TJK PDF akışı 35 saniyeyi aşabilir.
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
-        final String userMessage = data['message']?.toString() ?? 'TJK programı alınamadı.';
+        final String userMessage = _apiFailureMessage(data, 'TJK programı alınamadı.');
         final dynamic diagnosticData = data['diagnostics'];
         final String diagnosticText = diagnosticData is Map
             ? const JsonEncoder.withIndent('  ').convert(diagnosticData)
@@ -456,7 +464,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       )).timeout(const Duration(seconds: 180));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
+        throw Exception(_apiFailureMessage(data, 'Koşu verisi alınamadı'));
       }
       final rawPools = data['sixliPools'] as List<dynamic>? ?? <dynamic>[];
       final pools = rawPools.map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -546,7 +554,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       ).timeout(const Duration(seconds: 300));
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'Bütün koşular analiz edilemedi.');
+        throw Exception(_apiFailureMessage(data, 'Bütün koşular analiz edilemedi.'));
       }
       final results = (data['analyses'] as List<dynamic>? ?? <dynamic>[])
           .map((dynamic item) => Map<String, dynamic>.from(item as Map))
@@ -907,7 +915,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       ).timeout(const Duration(seconds: 240));
       final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
       if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'Gerçek yarış verisi çözümlenemedi.');
+        throw Exception(_apiFailureMessage(data, 'Gerçek yarış verisi çözümlenemedi.'));
       }
       final List<dynamic> legs = data['legs'] as List<dynamic>;
       if (legs.length != 6) {
