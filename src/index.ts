@@ -455,7 +455,7 @@ function makeCodedError(code: string, message?: string): Error {
 
 function isMissingSnapshotTableError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err ?? "");
-  return /no such table:\s*tjk_programme_snapshots/i.test(msg);
+  return /no such table:\s*tjk_programme_snapshots|no such column:|has no column named|no column named/i.test(msg);
 }
 
 // Only an authorized sync/cron path may call this writer; never expose it
@@ -547,8 +547,6 @@ async function getTjkVenuesFromD1(date: string, env: Env): Promise<Venue[]> {
         program_pdf_url, race_count, runner_count, races_json
       FROM tjk_programme_snapshots
       WHERE programme_date = ?
-        AND race_count > 0
-        AND runner_count > 0
       ORDER BY venue_name
     `).bind(date).all<StoredTjkProgramme>();
   } catch (err) {
