@@ -256,9 +256,8 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   if (!races.length && lastHttpStatus >= 400) {
     throw new Error("TJK program source returned HTTP " + lastHttpStatus + " and no parseable official PDF was found.");
   }
-  const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
-  raceSourceComparisons.set(raceSourceComparisonKey(venue), comparison);
-  return normalizeSixliPoolNumbers(races.length ? races : comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces);
+  raceSourceComparisons.set(raceSourceComparisonKey(venue), sourceComparison);
+  return normalizeSixliPoolNumbers(races.length ? races : sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces);
 }
 
 async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
