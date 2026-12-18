@@ -1219,8 +1219,8 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   if (!venue.programPdfUrl) return [];
   const original = venue.programPdfUrl;
   const candidates = [
-    original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
     original,
+    original.replace("/PDF/GunlukYarisProgrami/", "/PDFOzet/GunlukYarisProgrami/").replace(/\.pdf$/i, "-TR.pdf"),
   ].filter((value, index, all) => all.indexOf(value) === index);
   const parsedVariants: Race[][] = [];
   for (const pdfUrl of candidates) {
