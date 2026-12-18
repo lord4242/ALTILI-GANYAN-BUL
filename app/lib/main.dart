@@ -334,9 +334,38 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   bool get hasAllLegs => selections.every((Set<int> leg) => leg.isNotEmpty);
 
-  bool get hasVerifiedSelectedPool => sixliPools.any((pool) =>
-      (pool['sixliNumber'] as num?)?.toInt() == selectedSixliNumber &&
-      (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
+  List<Map<String, dynamic>>? get verifiedSelectedPoolRaces {
+    for (final pool in sixliPools) {
+      if ((pool['sixliNumber'] as num?)?.toInt() != selectedSixliNumber) continue;
+      final raw = pool['races'] as List<dynamic>? ?? <dynamic>[];
+      if (raw.length != 6) continue;
+      final races = raw.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+        ..sort((a, b) => ((a['number'] as num?)?.toInt() ?? 0)
+            .compareTo((b['number'] as num?)?.toInt() ?? 0));
+      final firstRace = selectedSixliNumber == 1 ? 1 : 7;
+      final valid = races.asMap().entries.every((entry) {
+        final race = entry.value;
+        final number = (race['number'] as num?)?.toInt();
+        final poolNumber = (race['sixliNumber'] as num?)?.toInt();
+        final runners = race['runners'] as List<dynamic>? ?? <dynamic>[];
+        return number == firstRace + entry.key &&
+            (poolNumber == null || poolNumber == selectedSixliNumber) &&
+            runners.isNotEmpty;
+      });
+      if (valid) return races;
+    }
+    return null;
+  }
+
+  bool get hasVerifiedSelectedPool => verifiedSelectedPoolRaces != null;
+
+  Set<int> _verifiedHorseNumbers(Map<String, dynamic> race) {
+    final runners = race['runners'] as List<dynamic>? ?? <dynamic>[];
+    return runners.map((dynamic runner) {
+      final map = Map<String, dynamic>.from(runner as Map);
+      return (map['number'] as num?)?.toInt() ?? -1;
+    }).where((number) => number > 0).toSet();
+  }
 
   int get combinations =>
       hasAllLegs ? selections.fold<int>(1, (int v, Set<int> leg) => v * leg.length) : 0;
@@ -1040,14 +1069,29 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       if (legs.length != 6) {
         throw Exception('Sunucu altı ayağın tamamını döndürmedi.');
       }
-      final generatedSelections = legs.map((dynamic leg) {
+      final verifiedRaces = verifiedSelectedPoolRaces;
+      if (verifiedRaces == null || verifiedRaces.length != 6) {
+        throw Exception('Altı ayak TJK yarış programıyla doğrulanamadı.');
+      }
+      final generatedSelections = <Set<int>>[];
+      for (var index = 0; index < legs.length; index++) {
+        final leg = Map<String, dynamic>.from(legs[index] as Map);
         final horses = leg['horses'] as List<dynamic>? ?? <dynamic>[];
-        return horses
-            .map((dynamic h) => (h['number'] as num).toInt())
-            .toSet();
-      }).toList();
-      if (generatedSelections.any((Set<int> horses) => horses.isEmpty)) {
-        throw Exception('Boş ayak içeren kupon kabul edilmedi.');
+        final allowedNumbers = _verifiedHorseNumbers(verifiedRaces[index]);
+        final selectedNumbers = <int>{};
+        for (final dynamic horse in horses) {
+          final horseMap = Map<String, dynamic>.from(horse as Map);
+          final rawNumber = horseMap['number'];
+          if (rawNumber is! num || rawNumber.toInt() != rawNumber ||
+              !allowedNumbers.contains(rawNumber.toInt())) {
+            throw Exception('${index + 1}. ayakta TJK listesinde bulunmayan at numarası reddedildi.');
+          }
+          selectedNumbers.add(rawNumber.toInt());
+        }
+        if (selectedNumbers.isEmpty) {
+          throw Exception('${index + 1}. ayak için doğrulanmış at seçimi bulunamadı.');
+        }
+        generatedSelections.add(selectedNumbers);
       }
       _savedSelectionsByPool[requestedPoolKey] =
           generatedSelections.map((leg) => Set<int>.from(leg)).toList();
