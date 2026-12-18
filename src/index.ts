@@ -301,7 +301,7 @@ async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: stri
   const [year, month, day] = isoDate.split("-");
   const tjkDate = day + "/" + month + "/" + year;
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\\b[^>]*href=["']([^"']+)["'][^>]*>([\\s\\S]*?)<\\/a>/gi;
+  const anchorPattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   for (const match of dailyProgramHtml.matchAll(anchorPattern)) {
     try {
       const href = match[1].replace(/&amp;/gi, "&");
