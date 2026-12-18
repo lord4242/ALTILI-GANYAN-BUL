@@ -86,7 +86,6 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   final DirectRaceApi _directApi = DirectRaceApi();
   // Production Worker: TJK official programme is the source of truth.
   // Retained legacy Worker endpoint for rollback; direct client flow is active.\n  // ignore: unused_field\n  static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
-  final DirectRaceApi directApi = DirectRaceApi();
 
   bool providerConfigured = false;
   bool _sourcesExpanded = false;
@@ -133,9 +132,6 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   String _poolKey({int? sixliNumber}) =>
       '${_isoDate(raceDate)}|${selectedVenueId ?? ''}|${sixliNumber ?? selectedSixliNumber}';
-
-  String _apiFailureMessage(Map<String, dynamic> data, String fallback) =>
-      apiFailureMessage(data, fallback);
 
   static const String _savedCouponsStorageKey = 'saved_sixli_coupons_v1';
 
@@ -781,21 +777,15 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
   Future<void> _checkProvider() async {
-    if(!mounted)return;
-    setState(() { checkingProvider=true;serverReachable=false;providerConfigured=false;providerMessage='Gemini istemci bağlantısı kontrol ediliyor'; });
-    if(!_directApi.hasGeminiKey){
-      setState(() { checkingProvider=false;providerMessage='Gemini API anahtarı direct_race_api.dart içine eklenmeli'; });
-      return;
-    }
-    try{
-      final venue=venues.isNotEmpty?venues.first['name'].toString():'TJK';
-      // The first real Gemini call is made when a verified sixli is analyzed.
-      if(!mounted)return;
-      setState(() { checkingProvider=false;providerMessage='Gemini anahtarı tanımlı • gerçek yanıt ilk analizde doğrulanacak';providerConfigured=true;serverReachable=true; });
-    }catch(error){
-      if(!mounted)return;
-      setState(() { checkingProvider=false;providerMessage='Gemini bağlantısı hazır değil: $error'; });
-    }
+    if (!mounted) return;
+    setState(() {
+      checkingProvider = false;
+      serverReachable = true;
+      providerConfigured = _directApi.hasGeminiKey;
+      providerMessage = providerConfigured
+          ? 'Gemini anahtarı tanımlı • gerçek yanıt ilk analizde doğrulanacak'
+          : 'TJK doğrudan bağlantısı hazır • Gemini API anahtarı eksik';
+    });
   }
 
     @override
@@ -803,7 +793,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     _dayRolloverTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     budgetController.dispose();
-    directApi.close();
+    _directApi.close();
     super.dispose();
   }
 
