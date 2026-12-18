@@ -220,6 +220,7 @@ class DirectRaceApi {
   }
 
   static const List<Map<String, String>> comparisonSources = [
+    {'id':'ganyan_canavari','name':'Ganyan Canavarı','url':'https://www.ganyancanavari.com.tr/mobile/yaris-programi.html'},
     {'id':'yenibeygir','name':'Yenibeygir','url':'https://yenibeygir.com/'},
     {'id':'fanatik_hipodrom','name':'Fanatik Hipodrom','url':'https://www.fanatik.com.tr/at-yarisi'},
     {'id':'puanli_altili_bulten','name':'Puanlı Altılı Bülten','url':'https://bayganyan.com/puanli-bulten'},
@@ -305,7 +306,7 @@ Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli d
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular: ${jsonEncode(races)}\nYenibeygir başta olmak üzere karşılaştırma kaynaklarından aynı tarih, hipodrom ve en az iki at adıyla doğrulanmış kayıtlar: ${jsonEncode(research)}
+Koşular: ${jsonEncode(races)}\nGanyan Canavarı ve Yenibeygir başta olmak üzere kaynaklardan aynı tarih, hipodrom ve en az iki at adıyla doğrulanmış kayıtlar: ${jsonEncode(research)}
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
     final uri = Uri.https('generativelanguage.googleapis.com',
