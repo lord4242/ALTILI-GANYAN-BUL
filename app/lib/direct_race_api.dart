@@ -95,12 +95,12 @@ class DirectRaceApi {
   }
 
   static const List<Map<String, String>> comparisonSources = [
-    {'id':'puanli_bulten','name':'Puanlı Bülten','url':'https://puanlibulten.com/'},
-    {'id':'beygir','name':'Beygir','url':'https://www.beygir.com/'},
-    {'id':'hipodrom','name':'Hipodrom','url':'https://www.hipodrom.com/'},
+    {'id':'fanatik_hipodrom','name':'Fanatik Hipodrom','url':'https://www.fanatik.com.tr/at-yarisi'},
+    {'id':'puanli_altili_bulten','name':'Puanlı Altılı Bülten','url':'https://bayganyan.com/puanli-bulten'},
+    {'id':'ebayi','name':'eBayi','url':'https://ebayi.org/'},
+    {'id':'istinye_ganyan','name':'İstinye Ganyan','url':'https://istinyeganyan.com/ganyan/tahminler/'},
     {'id':'altili_ganyan','name':'Altılı Ganyan','url':'https://www.altiliganyan.com/'},
-    {'id':'bilyoner','name':'Bilyoner','url':'https://www.bilyoner.com/tjk/at-yarisi-tahminleri'},
-    {'id':'tjk_bulten','name':'TJK Bülten','url':'https://tjkbulten.com/'},
+    {'id':'hipodrom_hazir_kuponlar','name':'Hipodrom Hazır Kuponlar','url':'https://www.hipodrom.com/'},
   ];
 
   Future<List<Map<String, dynamic>>> fetchComparisonSources({
