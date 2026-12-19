@@ -2,7 +2,7 @@ name: Android build and test
 run-name: Flutter test and APK build
 on:
   push:
-    branches: [main, tests/pdf-parser-fixtures]
+    branches: [main, tests/pdf-parser-fixtures, work/ganyan-canavari-only]
   pull_request:
     branches: [main]
   workflow_dispatch:
