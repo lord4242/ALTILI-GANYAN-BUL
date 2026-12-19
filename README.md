@@ -1,22 +1,22 @@
 # ALTILI GANYAN BUL
 
-Flutter Android application for TJK race-program analysis and budget-controlled six-leg coupon suggestions.
+Flutter Android application for official TJK race-program analysis and budget-controlled six-leg coupon suggestions.
 
-## Android build and validation
+## Android validation
 
-GitHub Actions validates the Flutter app with `flutter analyze` and `flutter test`, then builds a release APK. The workflow does not install Wrangler, run Cloudflare commands, access D1, call a Worker health endpoint, or require Cloudflare secrets.
-
-The APK is uploaded as the `altili-ganyan-bul-apk` workflow artifact. The workflow can also be started manually from Actions.
+GitHub Actions validates the Flutter app with `flutter analyze` and `flutter test`, then builds a release APK. The APK is uploaded as the `altili-ganyan-bul-apk` workflow artifact.
 
 ## Race-data and analysis rules
 
-- TJK remains the primary and authoritative race-card source.
-- The six configured comparison sources remain reference-only inputs and must match the race date, venue, and relevant runners before their information can be considered.
-- Unavailable, stale, or mismatched source pages must be excluded; no login, paywall, CAPTCHA, or access restriction is bypassed.
-- Horse numbers and race-card facts must be validated against TJK. Gemini must not invent missing race facts, odds, AGF, form, or other values.
-- A six-leg coupon is allowed only when the official sixli start and all six legs are verified. Missing or incomplete race data must stop coupon generation.
-- Gemini picks must be restricted to runners actually present in the parsed TJK race card. Any score-based fallback may use only real parsed numeric/form data and must not invent values.
+- **TJK is the only race-program and runner-data source.** The app must not fetch, compare, or use third-party race-program, prediction, or ready-coupon sources.
+- The Cloudflare Worker is an API transport and processing layer, not a separate race-data source. It must return race facts sourced from TJK only.
+- If TJK data is unavailable, blocked, stale, incomplete, or cannot be validated, show an explicit error/blocked state. Never invent venues, races, horses, jockeys, odds, AGF, form, or other race facts.
+- Gemini may analyze only the validated TJK race card. Every selected horse number must exist in the corresponding TJK race.
+- Generate a six-leg coupon only when the official sixli start and all six consecutive legs are verified. Missing or incomplete data must stop coupon generation.
+- Preserve the existing scoring, sorting, budget/column, combination, and first/second sixli separation behavior when changing data transport or parsing.
 
-## Runtime note
+## Runtime and deployment
 
-This workflow change removes Cloudflare/Wrangler/D1 from GitHub Actions build and test jobs. It does not by itself migrate the current app's runtime API calls away from the existing Worker. Do not treat a successful APK build as proof that live TJK, comparison-source, Gemini, or coupon requests work without that runtime service.
+The Android app currently requests race data through the configured Cloudflare Worker. A successful Flutter build does not prove that the live Worker, D1 binding/schema, TJK upstream access, or Gemini requests are operational.
+
+Do not deploy Worker changes until the required D1 binding and schema are configured and verified. Do not merge or deploy without explicit approval.
