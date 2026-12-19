@@ -118,6 +118,16 @@ class DirectRaceApi {
     },
   ];
 
+  bool _isBlockedHtml(String raw) {
+    final value = raw.toLowerCase();
+    return value.contains('captcha') ||
+        value.contains('cloudflare challenge') ||
+        value.contains('access denied') ||
+        value.contains('too many requests') ||
+        value.contains('just a moment') ||
+        value.contains('cf-chl-');
+  }
+
   Future<List<Map<String, dynamic>>> fetchComparisonSources({
     required String date,
     required String venue,
