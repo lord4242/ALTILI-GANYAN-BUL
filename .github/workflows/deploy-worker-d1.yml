@@ -78,7 +78,7 @@ jobs:
             database_id:process.env.DB_ID,
             migrations_dir:"worker/migrations"
           }];
-          fs.writeFileSync(path,JSON.stringify(config,null,2)+"\\n");
+          fs.writeFileSync(path,JSON.stringify(config,null,2)+"\n");
           console.log("D1 binding configured:",process.env.DB_ID);
           NODE
       - name: Commit D1 binding configuration
