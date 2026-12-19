@@ -356,25 +356,21 @@ function normalizeTjkDateInput(value: string): string | null {
   return iso && dateToTjk(iso) ? iso : null;
 }
 
-async function getTjkVenues(date: string, _env: Env): Promise<Venue[]> {
+async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
   const isoDate = normalizeTjkDateInput(date);
   if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
-  // D1 is optional and deliberately not consulted. Discover the date-matched
-  // venue list from TJK's official daily programme on every cold cache miss.
-  pruneHotCache(hotVenueCache);
-  const cached = hotVenueCache.get(isoDate);
-  if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
-  const pending = inFlightVenueFetches.get(isoDate);
-  if (pending) return cloneVenues(await pending);
-  const operation = getTjkVenuesUncached(isoDate);
-  inFlightVenueFetches.set(isoDate, operation);
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+
   try {
-    const venues = await operation;
-    if (venues.length) hotVenueCache.set(isoDate, { expiresAt: Date.now() + HOT_CACHE_TTL_MS, venues: cloneVenues(venues) });
-    return cloneVenues(venues);
-  } finally {
-    inFlightVenueFetches.delete(isoDate);
+    return await getTjkVenuesFromD1(isoDate, env);
+  } catch (error) {
+    if (!(error instanceof Error) || !/TJK_PROGRAMME_SNAPSHOT_NOT_FOUND/.test(error.message)) throw error;
   }
+
+  // A missing daily snapshot is populated from TJK's official page/PDF once,
+  // validated, and persisted before it is exposed to the app.
+  await syncTjkProgrammeToD1(env, isoDate);
+  return getTjkVenuesFromD1(isoDate, env);
 }
 
 function getTjkEra(date: string): "today" | "past" {
@@ -661,13 +657,49 @@ async function fetchOfficialTjkRacesFallback(date: string, venueId: string): Pro
 async function getTjkRacesFromD1(
   date: string,
   venueId: string,
-  _env: Env,
+  env: Env,
 ): Promise<Race[]> {
   const isoDate = normalizeTjkDateInput(date);
   if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
-  // TJK HTML/PDF is the source of truth. No D1 binding, table, or snapshot is
-  // required for public programme reads.
-  return fetchOfficialTjkRacesFallback(isoDate, venueId);
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+
+  const readSnapshot = async (): Promise<Race[]> => {
+    let row: StoredTjkProgramme | null;
+    try {
+      row = await env.DB!.prepare(`
+        SELECT programme_date, venue_id, venue_name, venue_url,
+               program_pdf_url, race_count, runner_count, races_json
+        FROM tjk_programme_snapshots
+        WHERE programme_date = ? AND venue_id = ?
+        LIMIT 1
+      `).bind(isoDate, venueId).first<StoredTjkProgramme>();
+    } catch (error) {
+      if (isMissingSnapshotTableError(error)) throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+      throw error;
+    }
+    if (!row) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND");
+    let races: Race[];
+    try { races = JSON.parse(row.races_json) as Race[]; }
+    catch { throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "D1 kayıtlı TJK programı geçerli JSON değil."); }
+    if (!Array.isArray(races) || !races.length || races.some(race => !Array.isArray(race.runners) || !race.runners.length)) {
+      throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "D1 kayıtlı TJK programı eksik koşucu içeriyor.");
+    }
+    return normalizeSixliPoolNumbers(races);
+  };
+
+  try {
+    return await readSnapshot();
+  } catch (error) {
+    if (!(error instanceof Error) || !/TJK_PROGRAMME_SNAPSHOT_NOT_FOUND/.test(error.message)) throw error;
+  }
+
+  // Cache miss: fetch only from TJK, validate every race/runner, then persist.
+  const races = await fetchOfficialTjkRacesFallback(isoDate, venueId);
+  const venues = await getTjkVenuesUncached(isoDate);
+  const venue = venues.find(item => item.id === venueId);
+  if (!venue) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND");
+  await writeTjkProgrammeSnapshot(env, isoDate, venue, races, venue.url);
+  return readSnapshot();
 }
 
 function extractSixliEvidence(value: string): string[] {
