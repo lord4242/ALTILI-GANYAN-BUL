@@ -93,128 +93,90 @@ class DirectRaceApi {
     }
   }
 
+  // Use the already deployed Cloudflare Worker as the TJK gateway.
+  // The phone must not call TJK directly: direct mobile requests are rate-limited (HTTP 429).
+  static const String _workerBaseUrl =
+      'https://altili-ganyan-bul.iselbisecim.workers.dev';
+
+  Future<Map<String, dynamic>> _workerGet(
+    Map<String, String> query,
+  ) async {
+    final uri = Uri.parse('$_workerBaseUrl/api/races')
+        .replace(queryParameters: query);
+    final response = await _client.get(uri, headers: const {
+      'Accept': 'application/json',
+      'User-Agent': 'ALTILI-GANYAN-BUL/Android',
+    }).timeout(const Duration(seconds: 50));
+    Map<String, dynamic> data;
+    try {
+      data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+    } catch (_) {
+      throw Exception('CLOUDFLARE_INVALID_RESPONSE: Sunucu geçerli JSON döndürmedi (HTTP ${response.statusCode}).');
+    }
+    if (response.statusCode != 200 || data['ok'] != true) {
+      final message = data['message']?.toString() ??
+          data['error']?.toString() ??
+          'HTTP ${response.statusCode}';
+      throw Exception('TJK_WORKER_UNAVAILABLE: $message');
+    }
+    if (data['source'] != null && data['source'] != 'TJK') {
+      throw Exception('TJK_SOURCE_MISMATCH: Beklenen resmi TJK verisi alınamadı.');
+    }
+    return data;
+  }
+
   Future<List<Map<String, dynamic>>> fetchVenues(String isoDate) async {
-    final uri = Uri.https('www.tjk.org',
-      '/TR/YarisSever/Info/Data/GunlukYarisProgrami',
-      {'QueryParameter_Tarih': _tjkDate(isoDate)});
-    final html = await _getTjk(uri);
-    final document = html_parser.parse(html);
-    final found = <String, Map<String, dynamic>>{};
-    for (final anchor in document.querySelectorAll('a[href]')) {
-      final href = anchor.attributes['href'];
-      if (href == null || href.isEmpty) continue;
-      final link = Uri.tryParse(href);
-      if (link == null) continue;
-      final resolved = uri.resolveUri(link);
-      final id = resolved.queryParameters['SehirId'];
-      final name = resolved.queryParameters['SehirAdi']?.trim().isNotEmpty == true
-          ? resolved.queryParameters['SehirAdi']!.trim()
-          : anchor.text.trim();
-      if (id == null || id.isEmpty || name.isEmpty) continue;
-      final query = Map<String, String>.from(resolved.queryParameters)
-        ..['Era'] = 'today'
-        ..['QueryParameter_Tarih'] = _tjkDate(isoDate);
-      final meetingUri = resolved.replace(queryParameters: query);
-      found[id] = {'id': id, 'name': name, 'url': meetingUri.toString()};
+    final data = await _workerGet({'date': isoDate});
+    final raw = data['venues'];
+    if (raw is! List || raw.isEmpty) {
+      throw Exception('TJK_PROGRAM_EMPTY: Worker bu tarih için yarış merkezi döndürmedi.');
     }
-    if (found.isEmpty) {
-      throw Exception('TJK günlük programından tarihli yarış merkezi listesi ayrıştırılamadı.');
-    }
-    return found.values.toList();
+    return raw
+        .whereType<Map>()
+        .map((entry) => Map<String, dynamic>.from(entry))
+        .where((venue) =>
+            venue['id'] != null &&
+            venue['name'] != null &&
+            venue['url'] != null)
+        .toList();
   }
 
   Future<Map<String, dynamic>> fetchMeeting(
     String isoDate, Map<String, dynamic> venue,
   ) async {
-    final rawUrl = venue['url']?.toString();
     final id = venue['id']?.toString();
-    if (rawUrl == null || id == null || id.isEmpty) {
-      throw Exception('TJK yarış merkezi bağlantısı/kimliği eksik.');
+    if (id == null || id.isEmpty) {
+      throw Exception('TJK yarış merkezi kimliği eksik.');
     }
-    var uri = Uri.parse(rawUrl);
-    uri = uri.replace(queryParameters: {
-      ...uri.queryParameters,
-      'SehirId': id,
-      'QueryParameter_Tarih': _tjkDate(isoDate),
-      'Era': 'today',
-    });
-    final html = await _getTjk(uri);
-    final document = html_parser.parse(html);
-    final races = <Map<String, dynamic>>[];
-    final tables = document.querySelectorAll('table');
-    for (final table in tables) {
-      final cells = table.querySelectorAll('td');
-      final hasHorseCells = cells.any((e) => e.classes.any((c) => c.contains('AtAdi')));
-      final hasNumberCells = cells.any((e) => e.classes.any((c) => c.contains('SiraId')));
-      if (!hasHorseCells || !hasNumberCells) continue;
-      final tableText = table.parent?.parent?.text ?? table.parent?.text ?? table.text;
-      final heading = table.parent?.parent?.parent?.text ?? tableText;
-      final raceNumber = _raceNumber(heading + ' ' + tableText);
-      if (raceNumber == null) continue;
-      final runners = <Map<String, dynamic>>[];
-      final rows = table.querySelectorAll('tr');
-      for (final row in rows) {
-        final tds = row.querySelectorAll('td');
-        String value(String key) {
-          for (final td in tds) {
-            final markup = td.outerHtml;
-            if (markup.contains('gunluk-GunlukYarisProgrami-$key')) return td.text.trim();
-          }
-          return '';
-        }
-        final numberMatch = RegExp(r'^\s*(\d{1,2})').firstMatch(value('SiraId'));
-        final number = int.tryParse(numberMatch?.group(1) ?? '');
-        var name = value('AtAdi').replaceAll(RegExp(r'\s*\(\d+\)\s*'), ' ').trim();
-        name = name.replaceAll(RegExp(r'\s+(KG|DB|SK|GKR|OG|AP|YP|TS)\b.*$', caseSensitive: false), '').trim();
-        if (number == null || number < 1 || name.length < 2) continue;
-        double? numeric(String key) {
-          final raw = value(key).replaceAll(',', '.');
-          final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(raw);
-          return match == null ? null : double.tryParse(match.group(0)!);
-        }
-        runners.add({
-          'number': number, 'name': name,
-          'jockey': value('JokeAdi').isEmpty ? null : value('JokeAdi'),
-          'weight': value('Kilo').isEmpty ? null : value('Kilo'),
-          'draw': value('StartId').isEmpty ? null : value('StartId'),
-          'recentForm': value('Son6Yaris').isEmpty ? null : value('Son6Yaris'),
-          'handicap': numeric('Hc'), 'agf': numeric('AGFORAN'),
-          'odds': numeric('Gny'),
-        });
-      }
-      if (runners.isEmpty) continue;
-      final text = (table.parent?.parent?.text ?? table.text).toLowerCase();
-      final pool = _sixliNumber(text);
-      races.add({
-        'number': raceNumber, 'title': 'Koşu $raceNumber',
-        'time': RegExp(r'\b(?:[01]?\d|2[0-3])[:.]\d{2}\b').firstMatch(heading)?.group(0),
-        'runners': runners,
-        if (pool != null) 'sixliNumber': pool,
-      });
+    final data = await _workerGet({'date': isoDate, 'venueId': id});
+    final races = (data['races'] as List<dynamic>? ?? <dynamic>[])
+        .whereType<Map>()
+        .map((race) => Map<String, dynamic>.from(race))
+        .toList();
+    final pools = (data['sixliPools'] as List<dynamic>? ?? <dynamic>[])
+        .whereType<Map>()
+        .map((pool) => Map<String, dynamic>.from(pool))
+        .where((pool) =>
+            (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6)
+        .toList();
+    final runnerCount = (data['runnerCount'] as num?)?.toInt() ??
+        races.fold<int>(0, (sum, race) =>
+            sum + ((race['runners'] as List<dynamic>?)?.length ?? 0));
+    if (races.isEmpty || runnerCount == 0) {
+      throw Exception('TJK_RACE_CARD_EMPTY: Worker yarış/at tablosu döndürmedi; veri kullanılmadı.');
     }
-    final unique = <int, Map<String, dynamic>>{};
-    for (final race in races) {
-      final number = race['number'] as int;
-      unique.putIfAbsent(number, () => race);
+    if (races.any((race) =>
+        (race['runners'] as List<dynamic>? ?? <dynamic>[]).isEmpty)) {
+      throw Exception('TJK_RACE_CARD_INCOMPLETE: Eksik at listesi bulundu; veri kullanılmadı.');
     }
-    final ordered = unique.values.toList()..sort((a,b)=>(a['number'] as int).compareTo(b['number'] as int));
-    if (ordered.isEmpty) {
-      throw Exception('TJK sayfası açıldı ancak resmi koşu/at tabloları ayrıştırılamadı.');
-    }
-    if (ordered.any((r) => (r['runners'] as List).isEmpty)) {
-      throw Exception('TJK programında eksik at listesi bulundu; veri kullanılmadı.');
-    }
-    final pools = <Map<String, dynamic>>[];
-    for (final start in ordered) {
-      final poolNumber = start['sixliNumber'] as int?;
-      if (poolNumber == null) continue;
-      final startNo = start['number'] as int;
-      final six = ordered.where((r) => (r['number'] as int) >= startNo && (r['number'] as int) < startNo + 6).toList();
-      if (six.length != 6 || six.any((r) => (r['runners'] as List).isEmpty)) continue;
-      pools.add({'sixliNumber': poolNumber, 'races': six});
-    }
-    final runnerCount = ordered.fold<int>(0, (sum, race) => sum + (race['runners'] as List).length);
-    return {'races': ordered, 'sixliPools': pools, 'runnerCount': runnerCount};
+    return {
+      'races': races,
+      'sixliPools': pools,
+      'runnerCount': runnerCount,
+      'source': 'TJK',
+      'officialUrl': data['officialUrl'],
+      'programPdfUrl': data['programPdfUrl'],
+    };
   }
 
   int? _raceNumber(String text) {
