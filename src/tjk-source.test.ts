@@ -10,24 +10,25 @@ describe("TJK official daily source discovery", () => {
       </ul>
       <a href="/TR/YarisSever/Info/page/AtDetay">At detay</a>
     `;
-    const venues = extractTjkDailyVenues("2026-12-19", html);
+    const venues = extractTjkDailyVenues("2099-12-19", html);
     expect(venues).toHaveLength(2);
     expect(venues.map(venue => venue.id)).toEqual(["3", "101"]);
     expect(venues.map(venue => venue.name)).toEqual(["İstanbul", "Chantilly"]);
-    expect(venues[0].url).toContain("QueryParameter_Tarih=19%2F12%2F2026");
+    expect(venues[0].url).toContain("QueryParameter_Tarih=19%2F12%2F2099");
     expect(venues[0].url).toContain("Era=today");
     expect(venues[1].url).toContain("SehirId=101");
+    expect(extractTjkDailyVenues("2000-01-01", html)[0].url).toContain("Era=past");
   });
 
   it("does not invent a venue from arbitrary page links", () => {
     const html = '<ul class="gunluk-tabs"><li><a href="/TR/YarisSever/Info/page/AtDetay">At detay</a></li></ul>';
-    expect(extractTjkDailyVenues("2026-12-19", html)).toEqual([]);
+    expect(extractTjkDailyVenues("2099-12-19", html)).toEqual([]);
   });
 
   it("builds date-specific official PDF archive candidates", () => {
-    const urls = buildTjkOfficialPdfUrls("2026-12-19", "İstanbul");
+    const urls = buildTjkOfficialPdfUrls("2099-12-19", "İstanbul");
     expect(urls).toHaveLength(2);
-    expect(urls[0]).toBe("https://medya-cdn.tjk.org/raporftp/TJKPDF/2026/2026-12-19/PDF/GunlukYarisProgrami/19.12.2026-%C4%B0stanbul-GunlukYarisProgrami-TR.pdf");
+    expect(urls[0]).toBe("https://medya-cdn.tjk.org/raporftp/TJKPDF/2026/2099-12-19/PDF/GunlukYarisProgrami/19.12.2026-%C4%B0stanbul-GunlukYarisProgrami-TR.pdf");
     expect(urls[1]).toContain("/PDFOzet/GunlukYarisProgrami/");
   });
 
