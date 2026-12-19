@@ -361,16 +361,45 @@ async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
   if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
   if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
 
+  let cached: Venue[] = [];
   try {
-    return await getTjkVenuesFromD1(isoDate, env);
+    cached = await getTjkVenuesFromD1(isoDate, env);
   } catch (error) {
     if (!(error instanceof Error) || !/TJK_PROGRAMME_SNAPSHOT_NOT_FOUND/.test(error.message)) throw error;
   }
 
-  // A missing daily snapshot is populated from TJK's official page/PDF once,
-  // validated, and persisted before it is exposed to the app.
-  await syncTjkProgrammeToD1(env, isoDate);
-  return getTjkVenuesFromD1(isoDate, env);
+  // A non-empty D1 result is not proof that the daily venue list is complete.
+  // Reconcile it against TJK's official daily tabs so a partial earlier sync
+  // cannot permanently hide meetings that were not stored on the first pass.
+  let discovered: Venue[];
+  try {
+    discovered = await getTjkVenuesUncached(isoDate);
+  } catch (error) {
+    // TJK may rate-limit requests. Keep already validated snapshots available,
+    // but never manufacture venues or treat the failed discovery as complete.
+    if (cached.length) return cached;
+    throw error;
+  }
+
+  const cachedIds = new Set(cached.map((venue) => venue.id));
+  const missingVenues = discovered.filter((venue) => !cachedIds.has(venue.id));
+  if (missingVenues.length) {
+    try {
+      // The sync validates each meeting before writing it to D1.
+      await syncTjkProgrammeToD1(env, isoDate);
+    } catch (error) {
+      // Preserve verified cached data if one or more newly discovered meetings
+      // cannot be fetched; the missing meetings remain unavailable, not guessed.
+      if (!cached.length) throw error;
+      return cached;
+    }
+  }
+
+  const stored = missingVenues.length
+    ? await getTjkVenuesFromD1(isoDate, env)
+    : cached;
+  const storedIds = new Set(stored.map((venue) => venue.id));
+  return discovered.filter((venue) => storedIds.has(venue.id));
 }
 
 function getTjkEra(date: string): "today" | "past" {
