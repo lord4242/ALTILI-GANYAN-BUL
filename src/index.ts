@@ -1838,12 +1838,10 @@ export default {
         }
         const targetRaces = races.slice(sixliStartIndex, sixliStartIndex + 6);
         const scenario = normalizeScenario(body.scenario);
-        const domestic = isDomesticVenue(venue.name);
-        // Foreign meetings must never call external prediction sites.
-        const research = domestic ? await fetchResearchSources(isoDate, venue.name, targetRaces) : { results: [] as ResearchResult[], context: "" };
+
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
-        try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, research.context, scenario); }
+        try { aiPicks = await getAiPicks(env, isoDate, venue.name, targetRaces, "", scenario); }
         catch (error) { aiError = error instanceof Error ? error.message : "AI bağlantı hatası"; }
         const aiPickMap = new Map((aiPicks ?? []).map(pick => [pick.raceNumber, pick]));
         const finalPicks = targetRaces.map(race =>
@@ -1970,8 +1968,8 @@ export default {
           ok: true, generated: true, method: fallbackLegCount === 0 ? "ai_with_validated_tjk_data" : aiLegCount > 0 ? "gemini_plus_score_fallback" : "transparent_form_agf_handicap_odds_score",
           aiUsed: aiLegCount > 0, aiLegCount, fallbackLegCount, aiError,
           disclaimer: "Yerli ve yabancı yarışlarda tek veri kaynağı TJK resmi programıdır. Tahmin garantisi değildir.",
-          source: research.results.some(r => r.status === "read") ? "TJK + doğrulanmış açık kaynaklar" : "TJK + Gemini",
-          sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
+          source: "TJK resmi programı",
+          sourceCount: 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}],
           date: isoDate, venue: venue.name, sixliNumber: selectedSixliNumber,
           startRace: targetRaces[0].number, endRace: targetRaces[5].number, legs: finalLegs,
           combinations, unitCost, totalCost: combinations * unitCost,
