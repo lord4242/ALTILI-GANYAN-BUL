@@ -1447,21 +1447,33 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
       },
       signal: AbortSignal.timeout(9000),
     });
-    if (response.ok && !/pdf/i.test(response.headers.get("content-type") || "")) {
+    if (response.ok && /pdf|octet-stream/i.test(response.headers.get("content-type") || "")) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      validateTjkPdfResponse(response, bytes, venue.url);
+      return { ...venue, programPdfUrl: venue.url };
+    }
+    if (response.ok) {
       const html = await response.text();
-      const hrefs = [...html.matchAll(/\\bhref\\s*=\\s*["']([^"']+)["']/gi)].map(m => m[1].replace(/&amp;/gi, "&"));
-      const pdf = hrefs.map(href => { try { return new URL(href, venue.url).toString(); } catch { return ""; } })
-        .find(value => value && /\\.pdf(?:[?#]|$)/i.test(value) && /GunlukYarisProgrami|YarisProgrami/i.test(value));
+      const hrefs = [...html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)]
+        .map(match => match[1].replace(/&amp;/gi, "&"));
+      const pdf = hrefs
+        .map(href => { try { return new URL(href, venue.url).toString(); } catch { return ""; } })
+        .find(value => value && /\.pdf(?:[?#]|$)/i.test(value) && /GunlukYarisProgrami|YarisProgrami/i.test(value));
       if (pdf) return { ...venue, programPdfUrl: pdf };
     }
-  } catch { /* The official CDN is the next source. */ }
+  } catch { /* Continue to the date-specific official TJK CDN archive. */ }
 
   if (isDomesticVenue(venue.name)) {
-    const dateMatch = venue.url.match(/[?&]QueryParameter_Tarih=(\\d{2}\\/\\d{2}\\/\\d{4})/i);
-    const isoDate = dateMatch ? normalizeTjkDateInput(dateMatch[1]) : null;
+    let isoDate: string | null = null;
+    try {
+      const sourceUrl = new URL(venue.url);
+      isoDate = normalizeTjkDateInput(sourceUrl.searchParams.get("QueryParameter_Tarih") || "");
+    } catch { /* The URL may be malformed; do not guess a date. */ }
     if (isoDate) {
       for (const candidate of buildTjkOfficialPdfUrls(isoDate, venue.name)) {
-        if (await probeOfficialTjkPdf(candidate)) return { ...venue, programPdfUrl: candidate, url: candidate };
+        if (await probeOfficialTjkPdf(candidate)) {
+          return { ...venue, programPdfUrl: candidate, url: candidate };
+        }
       }
     }
   }
