@@ -1542,9 +1542,19 @@ export default {
       });
     }
 
-    if (path === "/health") return request.method === "GET"
-      ? json({ ok: true, service: "altili-ganyan-bul", status: "healthy", d1BindingConfigured: Boolean(env.DB), d1Status: env.DB ? "D1_BINDING_PRESENT_BUT_STORE_NOT_CONFIGURED" : "BLOCKED_NO_D1_BINDING", diagnostics: { cacheHit: null, attempts: [] }, timestamp: new Date().toISOString() })
-      : json({ ok: false, error: "Method not allowed" }, 405);
+    if (path === "/health") {
+      if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
+      let d1Status = "BLOCKED_NO_D1_BINDING";
+      if (env.DB) {
+        try {
+          const table = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = ? AND name = ? LIMIT 1").bind("table", "tjk_programme_snapshots").first<{ name: string }>();
+          d1Status = table ? "D1_STORE_CONFIGURED" : "D1_PROGRAMME_STORE_NOT_CONFIGURED";
+        } catch {
+          d1Status = "D1_STORE_CHECK_FAILED";
+        }
+      }
+      return json({ ok: true, service: "altili-ganyan-bul", status: "healthy", d1BindingConfigured: Boolean(env.DB), d1Status, diagnostics: { cacheHit: null, attempts: [] }, timestamp: new Date().toISOString() });
+    }
 
     if (path === "/api/ai-check") {
       if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405);
