@@ -20,6 +20,10 @@ jobs:
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
+      - name: Run Worker TJK source tests
+        run: |
+          npm install --no-audit --no-fund
+          npm test
       - name: Analyze
         working-directory: app
         run: flutter analyze --no-fatal-infos
