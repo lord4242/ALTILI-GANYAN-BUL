@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:html/parser.dart' as html_parser;
 import 'package:http/http.dart' as http;
 
 /// TJK is read directly by the Android/iOS client. No intermediary backend,
@@ -24,8 +23,8 @@ class DirectRaceApi {
     'Referer': 'https://www.tjk.org/',
   };
 
-  // Use the already deployed Cloudflare Worker as the TJK gateway.
-  // The phone must not call TJK directly: direct mobile requests are rate-limited (HTTP 429).
+  // Cloudflare Worker is retained only as a transport gateway to official TJK data.
+  // It is not a race-data source; every returned race card must identify TJK.
   static const String _workerBaseUrl =
       'https://altili-ganyan-bul.iselbisecim.workers.dev';
 
@@ -115,158 +114,11 @@ class DirectRaceApi {
     };
   }
 
-  static const List<Map<String, String>> comparisonSources = [
-    {
-      'id': 'ganyan_canavari',
-      'name': 'Ganyan Canavarı',
-      'url': 'https://www.ganyancanavari.com.tr/mobile/yaris-programi.html',
-    },
-  ];
-
-  bool _isBlockedHtml(String raw) {
-    final value = raw.toLowerCase();
-    return value.contains('captcha') ||
-        value.contains('cloudflare challenge') ||
-        value.contains('access denied') ||
-        value.contains('too many requests') ||
-        value.contains('just a moment') ||
-        value.contains('cf-chl-');
-  }
-
-  Future<List<Map<String, dynamic>>> fetchComparisonSources({
-    required String date,
-    required String venue,
-    required List<Map<String, dynamic>> races,
-  }) async {
-    final parts = date.split('-');
-    if (parts.length != 3) {
-      throw FormatException('Geçersiz yarış tarihi: $date');
-    }
-    final dateText = '${parts[2]}.${parts[1]}.${parts[0]}';
-    final names = races
-        .expand((race) => (race['runners'] as List)
-            .map((runner) => (runner as Map)['name'].toString().trim()))
-        .where((name) => name.isNotEmpty)
-        .toSet();
-
-    return Future.wait(comparisonSources.map((source) async {
-      final timer = Stopwatch()..start();
-      try {
-        final response = await _client
-            .get(Uri.parse(source['url']!), headers: _headers)
-            .timeout(const Duration(seconds: 12));
-        timer.stop();
-
-        if (response.statusCode == 403 || response.statusCode == 429) {
-          return {
-            ...source,
-            'status': 'blocked',
-            'httpStatus': response.statusCode,
-            'latencyMs': timer.elapsedMilliseconds,
-            'parsedCount': 0,
-            'excerpt': '',
-            'error': 'HTTP ${response.statusCode}: kaynak erişimi engelledi/sınırladı.',
-          };
-        }
-        if (response.statusCode != 200) {
-          return {
-            ...source,
-            'status': 'error',
-            'httpStatus': response.statusCode,
-            'latencyMs': timer.elapsedMilliseconds,
-            'parsedCount': 0,
-            'excerpt': '',
-            'error': 'HTTP ${response.statusCode}',
-          };
-        }
-        if (response.bodyBytes.isEmpty) {
-          return {
-            ...source,
-            'status': 'missing',
-            'httpStatus': response.statusCode,
-            'latencyMs': timer.elapsedMilliseconds,
-            'parsedCount': 0,
-            'excerpt': '',
-            'error': 'Kaynak boş yanıt verdi.',
-          };
-        }
-
-        final rawHtml = utf8.decode(response.bodyBytes, allowMalformed: true);
-        if (_isBlockedHtml(rawHtml)) {
-          return {
-            ...source,
-            'status': 'blocked',
-            'httpStatus': response.statusCode,
-            'latencyMs': timer.elapsedMilliseconds,
-            'parsedCount': 0,
-            'excerpt': '',
-            'error': 'Kaynak CAPTCHA/challenge veya erişim engeli döndürdü.',
-          };
-        }
-
-        final document = html_parser.parse(rawHtml);
-        document.querySelectorAll('script,style,noscript').forEach((e) => e.remove());
-        final text = document.body?.text.replaceAll(RegExp(r'\s+'), ' ').trim() ?? '';
-        if (text.isEmpty || RegExp(r'^yükleniyor[.!… ]*$', caseSensitive: false).hasMatch(text)) {
-          return {
-            ...source,
-            'status': 'missing',
-            'httpStatus': response.statusCode,
-            'latencyMs': timer.elapsedMilliseconds,
-            'parsedCount': 0,
-            'excerpt': '',
-            'error': 'HTML geldi ancak okunabilir yarış verisi bulunamadı (muhtemel dinamik içerik).',
-          };
-        }
-
-        final normalized = text.toLowerCase();
-        final matched = names.where((name) => normalized.contains(name.toLowerCase())).length;
-        final dateMatched = normalized.contains(dateText.toLowerCase());
-        final venueMatched = normalized.contains(venue.toLowerCase());
-        final verified = dateMatched && venueMatched && matched >= 2;
-
-        final result = <String, dynamic>{
-          ...source,
-          'status': verified ? 'verified' : 'missing',
-          'httpStatus': response.statusCode,
-          'latencyMs': timer.elapsedMilliseconds,
-          'parsedCount': verified ? matched : 0,
-          'matchedHorseCount': verified ? matched : 0,
-          'dateMatched': dateMatched,
-          'venueMatched': venueMatched,
-          // Never forward an unverified page body to the model as race data.
-          'excerpt': verified
-              ? (text.length > 10000 ? text.substring(0, 10000) : text)
-              : '',
-          if (!verified)
-            'error': 'Tarih, hipodrom ve en az iki TJK at adı birlikte doğrulanamadı.',
-        };
-        print('[race-source] ${source['id']} status=${result['status']} '
-            'latency_ms=${timer.elapsedMilliseconds} parsed_count=${result['parsedCount']}');
-        return result;
-      } catch (error) {
-        timer.stop();
-        final result = <String, dynamic>{
-          ...source,
-          'status': 'error',
-          'latencyMs': timer.elapsedMilliseconds,
-          'parsedCount': 0,
-          'excerpt': '',
-          'error': error.toString(),
-        };
-        print('[race-source] ${source['id']} status=error '
-            'latency_ms=${timer.elapsedMilliseconds} error=$error');
-        return result;
-      }
-    }));
-  }
-
   Future<List<Map<String, dynamic>>> generatePicks({
     required String date,
     required String venue,
     required List<Map<String, dynamic>> races,
     required String scenario,
-    required List<Map<String, dynamic>> research,
     required double maxBudgetTL,
   }) async {
     if (!hasGeminiKey) {
@@ -286,17 +138,12 @@ class DirectRaceApi {
         throw Exception('Altı ayak sıralaması veya at listesi doğrulanamadı.');
       }
     }
-    // TJK is the primary, authoritative race-card source. Ganyan Canavarı is
-    // secondary corroboration only; its dynamic page may be unavailable to a
-    // plain HTTP client. A secondary-source outage must not block analysis of
-    // a complete, validated TJK card, and must never be presented as verified.
-    final verifiedGanyanCanavari = research.where((source) =>
-        source['id'] == 'ganyan_canavari' && source['status'] == 'verified').toList();
+    // Gemini receives only the validated TJK race card. No secondary source is used.
     final allowed = races.map((race) => (race['runners'] as List)
         .map((runner) => (runner as Map)['number'] as int)
         .toSet()).toList();
     final prompt = '''
-TJK resmi günlük yarış programı birincil ve yetkili kaynaktır. Ganyan Canavarı yalnızca ikincil doğrulama/karşılaştırma kaynağıdır. Yalnızca status=verified olan Ganyan Canavarı verisini destekleyici bilgi olarak kullan; diğer durumlarda bu kaynağı kullanma ve TJK verisiyle devam et. At numarası, oran, AGF, form veya istatistik uydurma.
+Tek veri kaynağı TJK'nin resmi günlük yarış programıdır. Yalnızca aşağıdaki doğrulanmış TJK koşu ve at verisini kullan. Başka hiçbir kaynaktan veri alma. At numarası, oran, AGF, form veya istatistik uydurma.
 Eksik alanı bilinmiyor kabul et. Her ayak için yalnızca mevcut at numaralarını seç.
 Yetersiz veri varsa seçim üretme ve o ayağı empty bırak. Tam altı ayak için JSON döndür.
 Azami kupon bütçesi: $maxBudgetTL TL. Her kombinasyon 1 TL kabul edilir; seçilen at adetlerinin çarpımı bu bütçeyi kesinlikle aşmamalı.
@@ -304,11 +151,11 @@ Favorileri ve sürprizleri birlikte değerlendir; bütçeye sığan en dengeli d
 Senaryo: $scenario
 Tarih: $date
 Yarış merkezi: $venue
-Koşular (TJK birincil resmi programı): ${jsonEncode(races)}\\nİkincil kaynak Ganyan Canavarı doğrulama durumu: ${jsonEncode(verifiedGanyanCanavari)}
-TJK koşu/at listesi kimlik ve numara bakımından tek yetkili listedir. Ganyan Canavarı yalnızca status=verified ise destekleyici karşılaştırma sağlar. status=unverified, no_readable_data veya unavailable ise ikincil kaynaktan hiçbir yarış verisi alma. TJK verisi tam ise Ganyan Canavarı'nın erişilememesi analizi durdurmaz. Herhangi bir kaynakta olmayan oran, AGF, form, jokey veya istatistiği uydurma.
+Koşular (tek kaynak: TJK resmi programı): ${jsonEncode(races)}
+TJK koşu/at listesi kimlik ve numara bakımından tek yetkili listedir. Herhangi bir kaynakta bulunmayan oran, AGF, form, jokey veya istatistiği uydurma.
 Yanıt şeması: {"picks":[{"raceNumber":1,"horseNumbers":[1,2],"reason":"..."}]}
 ''';
-    print('[gemini] prompt_chars=${prompt.length} verified_secondary_sources=${verifiedGanyanCanavari.length} total_secondary_sources=${research.length}');
+    print('[gemini] prompt_chars=${prompt.length} source=TJK');
     final uri = Uri.https('generativelanguage.googleapis.com',
         '/v1beta/models/$_geminiModel:generateContent', {'key': _geminiKey});
     final response = await _client
