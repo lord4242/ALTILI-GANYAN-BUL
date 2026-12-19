@@ -405,29 +405,49 @@ async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: stri
 }
 
 async function getTjkVenuesUncached(_date: string): Promise<Venue[]> {
-  // Kept as the official TJK discovery adapter for the authorized scheduled
-  // sync only. Public API reads continue to use the date-matched D1 snapshot.
   const [year, month, day] = _date.split("-");
   const tjkDate = day + "/" + month + "/" + year;
-  const pageUrl = new URL("https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami");
-  pageUrl.searchParams.set("QueryParameter_Tarih", tjkDate);
-  const response = await fetch(pageUrl.toString(), {
-    headers: {
-      Accept: "text/html,application/xhtml+xml",
-      "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
-      "Accept-Language": "tr-TR,tr;q=0.9",
-      Referer: "https://www.tjk.org/",
-    },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) {
-    throw Object.assign(new Error("TJK günlük program verisi alınamadı (" + response.status + ")."), {
-      code: "TJK_HTTP_" + response.status,
-      httpStatus: response.status,
-    });
+  const headers = {
+    Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+    "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
+    Referer: "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
+  };
+  // The public daily-program page is the normal browser entry point. The
+  // Data route is only a fallback because TJK may rate-limit that XHR route
+  // independently (HTTP 429) while leaving the public page available.
+  const endpoints = [
+    "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
+    "https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami",
+  ];
+  const failures: string[] = [];
+  for (const endpoint of endpoints) {
+    const url = new URL(endpoint);
+    url.searchParams.set("QueryParameter_Tarih", tjkDate);
+    try {
+      const response = await fetch(url.toString(), {
+        headers,
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        failures.push(endpoint.includes("/Data/") ? "data:" + response.status : "page:" + response.status);
+        continue;
+      }
+      const body = await response.text();
+      const venues = getTjkVenuesFromOfficialCdn(_date, body);
+      if (venues.length) return venues;
+      failures.push(endpoint.includes("/Data/") ? "data:no-venues" : "page:no-venues");
+    } catch (error) {
+      failures.push((endpoint.includes("/Data/") ? "data:" : "page:") +
+        (error instanceof Error ? error.message.slice(0, 120) : String(error).slice(0, 120)));
+    }
   }
-  const html = await response.text();
-  return getTjkVenuesFromOfficialCdn(_date, html);
+  const lastStatus = failures.some(value => value.endsWith("429")) ? 429 :
+    Number(failures.find(value => /:(\d{3})$/.test(value))?.match(/:(\d{3})$/)?.[1] || 0);
+  throw Object.assign(
+    new Error("TJK resmi günlük program sayfası ve veri servisi kullanılamadı: " + failures.join(" | ")),
+    { code: lastStatus ? "TJK_HTTP_" + lastStatus : "TJK_OFFICIAL_PROGRAM_UNAVAILABLE", httpStatus: lastStatus || undefined },
+  );
 }
 
 type Runner = {
