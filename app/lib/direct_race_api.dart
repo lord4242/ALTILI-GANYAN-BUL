@@ -38,16 +38,21 @@ class DirectRaceApi {
       'Accept': 'application/json',
       'User-Agent': 'ALTILI-GANYAN-BUL/Android',
     }).timeout(const Duration(seconds: 50));
+    if (response.statusCode != 200) {
+      final detail = utf8.decode(response.bodyBytes, allowMalformed: true);
+      throw Exception('TJK_WORKER_UNAVAILABLE: HTTP ${response.statusCode}'
+          '${detail.trim().isEmpty ? '' : ' — ${detail.trim().substring(0, detail.trim().length > 180 ? 180 : detail.trim().length)}'}');
+    }
     Map<String, dynamic> data;
     try {
       data = jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
     } catch (_) {
-      throw Exception('CLOUDFLARE_INVALID_RESPONSE: Sunucu geçerli JSON döndürmedi (HTTP ${response.statusCode}).');
+      throw Exception('CLOUDFLARE_INVALID_RESPONSE: Sunucu geçerli JSON döndürmedi.');
     }
-    if (response.statusCode != 200 || data['ok'] != true) {
+    if (data['ok'] != true) {
       final message = data['message']?.toString() ??
           data['error']?.toString() ??
-          'HTTP ${response.statusCode}';
+          'Worker isteği reddetti.';
       throw Exception('TJK_WORKER_UNAVAILABLE: $message');
     }
     if (data['source'] != null && data['source'] != 'TJK') {
