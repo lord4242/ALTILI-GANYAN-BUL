@@ -1480,7 +1480,6 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   return venue;
 }
 export default {
-export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const date = getIstanbulDateISO();
     ctx.waitUntil(syncTjkProgrammeToD1(env, date).then((result) => {
