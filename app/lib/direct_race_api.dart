@@ -24,75 +24,6 @@ class DirectRaceApi {
     'Referer': 'https://www.tjk.org/',
   };
 
-  String _tjkDate(String isoDate) {
-    final p = isoDate.split('-');
-    if (p.length != 3) throw FormatException('Geçersiz tarih: $isoDate');
-    return '${p[2]}/${p[1]}/${p[0]}';
-  }
-
-  final Map<String, ({String body, DateTime expiresAt})> _tjkCache = {};
-  Future<void> _tjkQueue = Future<void>.value();
-  DateTime _nextTjkRequestAt = DateTime.fromMillisecondsSinceEpoch(0);
-
-  bool _isBlockedHtml(String body) => RegExp(
-        r'captcha|challenge-platform|cf-browser-verification|just a moment|attention required|access denied',
-        caseSensitive: false,
-      ).hasMatch(body);
-
-  Future<String> _getTjk(Uri uri) async {
-    final key = uri.toString();
-    final cached = _tjkCache[key];
-    if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
-      return cached.body;
-    }
-
-    final previous = _tjkQueue;
-    final release = Completer<void>();
-    _tjkQueue = release.future;
-    await previous;
-    try {
-      final wait = _nextTjkRequestAt.difference(DateTime.now());
-      if (wait > Duration.zero) await Future<void>.delayed(wait);
-
-      for (var attempt = 0; attempt < 3; attempt++) {
-        final response = await _client.get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 30));
-        if (response.statusCode == 200) {
-          if (response.bodyBytes.isEmpty) {
-            throw Exception('TJK_SOURCE_MISSING: TJK boş yanıt verdi.');
-          }
-          final body = utf8.decode(response.bodyBytes, allowMalformed: true);
-          if (_isBlockedHtml(body)) {
-            throw Exception('TJK_SOURCE_BLOCKED: TJK doğrulama/challenge sayfası döndürdü.');
-          }
-          _tjkCache[key] = (body: body, expiresAt: DateTime.now().add(const Duration(minutes: 2)));
-          _nextTjkRequestAt = DateTime.now().add(const Duration(seconds: 2));
-          return body;
-        }
-
-        if (response.statusCode == 403 || response.statusCode == 429) {
-          throw Exception('TJK_SOURCE_BLOCKED: TJK isteği HTTP ${response.statusCode} ile engellendi.');
-        }
-        if (response.statusCode == 503) {
-          final retryAfter = int.tryParse(response.headers['retry-after'] ?? '');
-          final seconds = retryAfter != null
-              ? retryAfter.clamp(2, 60)
-              : (2 << attempt);
-          _nextTjkRequestAt = DateTime.now().add(Duration(seconds: seconds));
-          if (attempt < 2) {
-            await Future<void>.delayed(Duration(seconds: seconds));
-            continue;
-          }
-          throw Exception('TJK isteği HTTP ${response.statusCode} ile sınırlandı. TJK erişimi geçici olarak reddediyor; biraz sonra yeniden deneyin.');
-        }
-        throw Exception('TJK doğrudan isteği başarısız: HTTP ${response.statusCode}');
-      }
-      throw Exception('TJK yanıtı alınamadı.');
-    } finally {
-      release.complete();
-    }
-  }
-
   // Use the already deployed Cloudflare Worker as the TJK gateway.
   // The phone must not call TJK directly: direct mobile requests are rate-limited (HTTP 429).
   static const String _workerBaseUrl =
@@ -177,21 +108,6 @@ class DirectRaceApi {
       'officialUrl': data['officialUrl'],
       'programPdfUrl': data['programPdfUrl'],
     };
-  }
-
-  int? _raceNumber(String text) {
-    final match = RegExp(r'(\d{1,2})\s*\.?\s*Koşu', caseSensitive: false).firstMatch(text);
-    return int.tryParse(match?.group(1) ?? '');
-  }
-
-  int? _sixliNumber(String text) {
-    if (RegExp(r'karma\s+6\s*[’' + "'" + r']?lı\s+ganyan').hasMatch(text)) return null;
-    final match = RegExp(r'([12])\s*\.?\s*(?:6\s*[’' + "'" + r']?lı|altılı)(?:\s+ganyan)?').firstMatch(text);
-    if (match != null) return int.tryParse(match.group(1)!);
-    if (text.contains('birinci 6') || text.contains('birinci altılı')) return 1;
-    if (text.contains('ikinci 6') || text.contains('ikinci altılı')) return 2;
-    if (text.contains('6\'lı ganyan') || text.contains('6’lı ganyan')) return 1;
-    return null;
   }
 
   static const List<Map<String, String>> comparisonSources = [
