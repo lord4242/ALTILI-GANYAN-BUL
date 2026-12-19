@@ -16,12 +16,6 @@ class DirectRaceApi {
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
 
-  Map<String, String> get _headers => const {
-    'Accept': 'text/html,application/xhtml+xml,application/json',
-    'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.7',
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
-    'Referer': 'https://www.tjk.org/',
-  };
 
   // Use the already deployed Cloudflare Worker as the TJK gateway.
   // The phone must not call TJK directly: direct mobile requests are rate-limited (HTTP 429).
