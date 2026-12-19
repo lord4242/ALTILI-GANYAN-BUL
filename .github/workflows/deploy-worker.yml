@@ -30,3 +30,11 @@ jobs:
             exit 1
           fi
           npx --yes wrangler@4 deploy --config wrangler.jsonc
+      - name: Smoke test public Worker endpoints
+        run: |
+          set -euo pipefail
+          BASE="https://altili-ganyan-bul.iselbisecim.workers.dev"
+          curl --fail --silent --show-error "$BASE/health" -o /tmp/health.json
+          node -e "const x=require('/tmp/health.json'); if(x.ok!==true) process.exit(1); console.log('Worker health OK')"
+          curl --fail --silent --show-error "$BASE/api/races?date=2026-12-19" -o /tmp/races.json
+          node -e "const x=require('/tmp/races.json'); if(x.ok!==true || !Array.isArray(x.venues) || !x.venues.length) { console.error(x); process.exit(1) }; console.log('TJK venues:', x.venues.length)"
