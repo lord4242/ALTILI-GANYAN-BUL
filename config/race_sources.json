@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "purpose": "Ordered race-program sources for ALTILI GANYAN BUL. Only TJK and Ganyan Canavarı are allowed.",
+  "version": 3,
+  "purpose": "ALTILI GANYAN BUL için tek yarış programı kaynağı.",
   "sources": [
     {
       "order": 1,
@@ -8,7 +8,7 @@
       "name": "TJK",
       "url": "https://www.tjk.org/",
       "integration": "official_program_parser",
-      "role": "primary_official_program",
+      "role": "only_official_program_source",
       "use_for": [
         "daily_domestic_program",
         "daily_foreign_program",
@@ -18,40 +18,15 @@
         "official_declarations",
         "official_results"
       ],
-      "trust_rule": "Primary and authoritative source for race identity, runners, declarations and official results. Never replace official facts with secondary opinions.",
+      "trust_rule": "Yarış kimliği, atlar, koşullar, resmî beyanlar ve sonuçlar için tek yetkili kaynak. Eksik veri hiçbir zaman tahmin edilerek tamamlanmaz.",
       "automatedIngestion": true
-    },
-    {
-      "order": 2,
-      "id": "ganyan_canavari",
-      "name": "Ganyan Canavarı",
-      "url": "https://www.ganyancanavari.com.tr/mobile/yaris-programi.html",
-      "integration": "secondary_dynamic_page_pending_payload_validation",
-      "role": "secondary_cross_check",
-      "use_for": [
-        "secondary_race_program_cross_check",
-        "form_and_analysis_context_when_verified"
-      ],
-      "trust_rule": "Secondary source only. Use only date-, venue- and runner-matched data. Never override TJK official facts or invent missing runners. The mobile page currently returns a JavaScript loading shell to plain HTTP clients; do not mark its race data as ingested until the dynamic payload is identified and validated.",
-      "automatedIngestion": false,
-      "accessReview": "dynamic_program_payload_not_yet_verified"
     }
   ],
-  "excluded_sources": [
-    "e-Bayi",
-    "Puanlı Bülten",
-    "Beygir",
-    "Hipodrom",
-    "Altılı Ganyan",
-    "Bilyoner",
-    "TJK Bülten"
-  ],
-  "important": "TJK is source 1; Ganyan Canavarı is source 2. No other race-data websites are allowed. Ganyan Canavarı remains disabled as a structured race-data feed until its dynamically loaded program payload can be validated.",
+  "important": "Yarış programı ve resmî yarış verileri yalnızca TJK'dan alınır.",
   "analysis_policy": {
-    "canonicalFacts": "TJK official race program and published results take precedence for race identity, declarations and outcomes.",
-    "sourceSeparation": "Separate verified official facts from secondary-site commentary and ratings.",
-    "conflictHandling": "Do not silently merge conflicts. Prefer the latest official TJK value for official facts and retain verified secondary values as attributed context.",
-    "permissions": "Read only public pages where access and site terms permit. Do not bypass login, paywall, CAPTCHA, robots restrictions or access controls.",
-    "predictionSafety": "Never invent runners, statistics, odds or results. Do not treat unverified secondary content as race data."
+    "canonicalFacts": "TJK resmî yarış programı ve yayımlanmış sonuçları tüm yarış gerçekleri için tek yetkili kaynaktır.",
+    "conflictHandling": "TJK'dan doğrulanamayan yarış verisi kullanılmaz.",
+    "permissions": "Yalnızca erişime açık resmî sayfalar okunur; CAPTCHA veya erişim kısıtları aşılmaz.",
+    "predictionSafety": "At, istatistik, oran veya sonuç uydurulmaz."
   }
 }
