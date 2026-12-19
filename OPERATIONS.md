@@ -10,7 +10,7 @@
 ## Data-integrity requirements
 
 1. TJK remains the authoritative race-card source.
-2. The six comparison sources are reference-only; date, venue, and runner matching must be established before using their information.
+2. TJK is the only race-program and runner-data source; no secondary race-data feed is queried or used.
 3. Missing, stale, inaccessible, or mismatched source data must be excluded rather than guessed.
 4. Gemini selections must refer only to horses present in the TJK race card.
 5. A sixli pool requires official TJK evidence and six complete consecutive legs with non-empty runner lists.
@@ -19,4 +19,4 @@
 
 ## Runtime boundary
 
-The GitHub Actions workflows are independent of Cloudflare. This is a CI/build change only: the app's existing runtime Worker API integration has not been migrated by this change. A green Flutter CI run or successful APK build does not establish live TJK, Gemini, comparison-source, or coupon functionality without the current runtime API.
+The GitHub Actions workflows are independent of Cloudflare. This is a CI/build change only: the app's existing runtime Worker API integration has not been migrated by this change. A green Flutter CI run or successful APK build does not establish live TJK, Gemini, or coupon functionality without the current runtime API.
