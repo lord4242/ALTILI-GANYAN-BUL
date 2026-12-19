@@ -37,6 +37,21 @@ jobs:
         run: |
           npx wrangler whoami
           echo "Cloudflare identity verified; continuing with D1 setup."
+      - name: Diagnose Cloudflare D1 API access
+        env:
+          CF_ACCOUNT_ID: 4b215eea739564935e63cf09fab45c57
+        run: |
+          set -euo pipefail
+          echo "Checking token verification (token value is never printed)."
+          curl --silent --show-error --output /tmp/token-verify.json --write-out "Token verification HTTP %{http_code}\\n" \\
+            "https://api.cloudflare.com/client/v4/user/tokens/verify" \\
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          node -e 'const x=require("/tmp/token-verify.json"); console.log("Token verify:",x.success,JSON.stringify(x.errors||[]),JSON.stringify(x.result||{}))'
+          echo "Checking D1 list API access for configured account."
+          curl --silent --show-error --output /tmp/d1-api.json --write-out "D1 API HTTP %{http_code}\\n" \\
+            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/d1/database" \\
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          node -e 'const x=require("/tmp/d1-api.json"); console.log("D1 API result:",x.success,JSON.stringify(x.errors||[])); if(!x.success) process.exit(1)'
       - name: Find or create D1 database and bind Worker
         run: |
           set -euo pipefail
