@@ -1,6 +1,13 @@
 name: Configure D1 and deploy Worker
 
 on:
+  push:
+    branches: [work/ganyan-canavari-only]
+    paths:
+      - 'src/**'
+      - 'worker/migrations/**'
+      - 'wrangler.jsonc'
+      - '.github/workflows/deploy-worker-d1.yml'
   workflow_dispatch:
 
 permissions:
