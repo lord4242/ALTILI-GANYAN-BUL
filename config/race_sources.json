@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "purpose": "Ordered reference links for race cards, analysis and coupon research",
+  "version": 3,
+  "purpose": "ALTILI GANYAN BUL için tek yarış programı kaynağı.",
   "sources": [
     {
       "order": 1,
@@ -8,186 +8,25 @@
       "name": "TJK",
       "url": "https://www.tjk.org/",
       "integration": "official_program_parser",
-      "note": "Official program is fetched and parsed by the Worker; remains the source of truth.",
-      "role": "official_ground_truth",
-      "observed_public_content": [
-        "daily_race_program",
-        "runner_list",
-        "race_results",
-        "official_horse_and_jockey_records"
-      ],
+      "role": "only_official_program_source",
       "use_for": [
+        "daily_domestic_program",
+        "daily_foreign_program",
+        "race_identity",
         "runner_identity",
         "race_conditions",
-        "declarations",
+        "official_declarations",
         "official_results"
       ],
-      "trust_rule": "Use as the canonical source for race identity and official results.",
-      "automatedIngestion": true,
-      "accessReview": "verified_by_live_program_validation"
-    },
-    {
-      "order": 2,
-      "id": "puanli_bulten",
-      "name": "Puanlı Bülten",
-      "url": "https://puanlibulten.com/",
-      "integration": "verified_public_page_fetch",
-      "role": "independent_form_and_rating_reference",
-      "observed_public_content": [
-        "runner_table",
-        "ratings",
-        "agf",
-        "jockey",
-        "weight",
-        "recent_form",
-        "handicap_points"
-      ],
-      "use_for": [
-        "independent_rating_comparison",
-        "recent_form_cross_check"
-      ],
-      "trust_rule": "Treat ratings and AGF as attributed opinions/market indicators, not official results.",
-      "automatedIngestion": true,
-      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
-    },
-    {
-      "order": 3,
-      "id": "beygir",
-      "name": "Beygir",
-      "url": "https://www.beygir.com/",
-      "integration": "verified_public_page_fetch",
-      "role": "race_card_and_market_reference",
-      "observed_public_content": [
-        "daily_bulletin",
-        "probables",
-        "agf",
-        "non_runner_updates",
-        "jockey_changes",
-        "recent_performances"
-      ],
-      "use_for": [
-        "runner_change_cross_check",
-        "market_comparison",
-        "form_context"
-      ],
-      "trust_rule": "Reconcile runner and jockey changes against the latest official TJK announcement.",
-      "automatedIngestion": true,
-      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
-    },
-    {
-      "order": 4,
-      "id": "hipodrom",
-      "name": "Hipodrom",
-      "url": "https://www.hipodrom.com/",
-      "integration": "verified_public_page_fetch",
-      "verification_note": "Website URL retained from the agreed list; confirm availability before enabling automated access.",
-      "role": "race_analysis_reference",
-      "observed_public_content": [
-        "race_card",
-        "odds",
-        "expert_commentary",
-        "workouts",
-        "performance_sections"
-      ],
-      "use_for": [
-        "expert_opinion_comparison",
-        "workout_and_performance_context"
-      ],
-      "trust_rule": "Keep commentary separate from verified race facts; confirm access and permitted use before automated ingestion.",
-      "automatedIngestion": true,
-      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
-    },
-    {
-      "order": 5,
-      "id": "altili_ganyan",
-      "name": "Altılı Ganyan",
-      "url": "https://www.altiliganyan.com/",
-      "integration": "verified_public_page_fetch",
-      "verification_note": "Website URL retained from the agreed list; confirm availability before enabling automated access.",
-      "role": "editorial_analysis_reference",
-      "observed_public_content": [
-        "expert_comments",
-        "ready_coupons",
-        "statistics",
-        "workouts",
-        "probables"
-      ],
-      "use_for": [
-        "editorial_opinion_comparison",
-        "coupon_consensus_research"
-      ],
-      "trust_rule": "Site-specific live page and automated access remain unverified; do not ingest until checked and permitted.",
-      "automatedIngestion": true,
-      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
-    },
-    {
-      "order": 6,
-      "id": "bilyoner",
-      "name": "Bilyoner At Yarışı Tahminleri",
-      "url": "https://www.bilyoner.com/tjk/at-yarisi-tahminleri",
-      "integration": "verified_public_page_fetch",
-      "role": "expert_prediction_reference",
-      "observed_public_content": [
-        "named_editor_predictions",
-        "expert_comments",
-        "six_leg_coupon_selections",
-        "historical_editorial_pages"
-      ],
-      "use_for": [
-        "expert_selection_comparison",
-        "surprise_pick_research"
-      ],
-      "trust_rule": "Preserve author and publication date; never present an editor selection as the model's own prediction.",
-      "automatedIngestion": true,
-      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
-    },
-    {
-      "order": 7,
-      "id": "tjk_bulten",
-      "name": "TJK Bülten",
-      "url": "https://tjkbulten.com/",
-      "integration": "verified_public_page_fetch",
-      "note": "Independent site; not an official TJK service.",
-      "role": "independent_data_and_model_reference",
-      "observed_public_content": [
-        "race_card",
-        "agf",
-        "live_odds",
-        "workouts",
-        "horse_jockey_trainer_statistics",
-        "historical_results",
-        "published_ai_predictions"
-      ],
-      "use_for": [
-        "form_and_statistics_cross_check",
-        "external_model_comparison",
-        "historical_prediction_evaluation"
-      ],
-      "trust_rule": "Independent site, not TJK; its own AI predictions are a separate opinion and must be attributed.",
-      "automatedIngestion": true,
-      "accessReview": "runtime_verified_per_date_venue_and_runner_match"
+      "trust_rule": "Yarış kimliği, atlar, koşullar, resmî beyanlar ve sonuçlar için tek yetkili kaynak. Eksik veri hiçbir zaman tahmin edilerek tamamlanmaz.",
+      "automatedIngestion": true
     }
   ],
-  "excluded_sources": [
-    "e-Bayi",
-    "TJK official site as a separate duplicate entry"
-  ],
-  "important": "TJK official program is the source of truth. Six independent reference sites are fetched at runtime; Gemini receives excerpts only when the same date, venue and at names are matched. Unavailable or unmatched sources are reported and never treated as read.",
+  "important": "Yarış programı ve resmî yarış verileri yalnızca TJK'dan alınır.",
   "analysis_policy": {
-    "canonicalFacts": "TJK official race program and published results take precedence for race identity, declarations and outcomes.",
-    "sourceSeparation": "Separate verified facts, market indicators (AGF/odds), human commentary and third-party model predictions.",
-    "provenanceRequired": [
-      "source_id",
-      "source_url",
-      "observed_at",
-      "race_date",
-      "city",
-      "race_number",
-      "field_name"
-    ],
-    "conflictHandling": "Do not silently merge conflicting values. Prefer latest official TJK data for official facts and retain conflicting third-party values with provenance.",
-    "consensus": "Use agreement between independent opinions as one analysis signal only; do not count mirrored TJK-derived data as independent evidence.",
-    "permissions": "Yalnızca herkese açık sayfalar, erişim ve site koşulları izin veriyorsa okunur. Oturum, ödeme duvarı, CAPTCHA, robots kısıtı veya erişim engeli aşılmaz.",
-    "predictionSafety": "Never invent missing runners, statistics, odds or results. Do not enable coupon generation until the structured data pipeline is validated and historically backtested."
+    "canonicalFacts": "TJK resmî yarış programı ve yayımlanmış sonuçları tüm yarış gerçekleri için tek yetkili kaynaktır.",
+    "conflictHandling": "TJK'dan doğrulanamayan yarış verisi kullanılmaz.",
+    "permissions": "Yalnızca erişime açık resmî sayfalar okunur; CAPTCHA veya erişim kısıtları aşılmaz.",
+    "predictionSafety": "At, istatistik, oran veya sonuç uydurulmaz."
   }
 }

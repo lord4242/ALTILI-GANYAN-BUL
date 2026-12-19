@@ -4,8 +4,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'direct_race_api.dart';
 
 const Color navy = Color(0xFF040A12);
 const Color panel = Color(0xFF0E1926);
@@ -17,9 +17,7 @@ const Color goldBright = Color(0xFFFFE17D);
 const Color green = Color(0xFF39E66B);
 const Color orange = Color(0xFFFF9F2E);
 
-const String kLogoHorseAsset = 'assets/images/logo_horse.png';
 const String kBannerRaceAsset = 'assets/images/banner_race.jpg';
-const String kTjkBadgeAsset = 'assets/images/tjk_badge.png';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -83,10 +81,9 @@ class CouponPage extends StatefulWidget {
 }
 
 class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
-  // Production Worker: TJK official programme is the source of truth.
-  static const String apiBaseUrl = 'https://altili-ganyan-bul.iselbisecim.workers.dev';
-
+  final DirectRaceApi _directApi = DirectRaceApi();
   bool providerConfigured = false;
+  bool _sourcesExpanded = false;
   bool serverReachable = false;
   bool checkingProvider = true;
   String providerMessage = 'Sunucu kontrol ediliyor';
@@ -329,9 +326,38 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   bool get hasAllLegs => selections.every((Set<int> leg) => leg.isNotEmpty);
 
-  bool get hasVerifiedSelectedPool => sixliPools.any((pool) =>
-      (pool['sixliNumber'] as num?)?.toInt() == selectedSixliNumber &&
-      (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
+  List<Map<String, dynamic>>? get verifiedSelectedPoolRaces {
+    for (final pool in sixliPools) {
+      if ((pool['sixliNumber'] as num?)?.toInt() != selectedSixliNumber) continue;
+      final raw = pool['races'] as List<dynamic>? ?? <dynamic>[];
+      if (raw.length != 6) continue;
+      final races = raw.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+        ..sort((a, b) => ((a['number'] as num?)?.toInt() ?? 0)
+            .compareTo((b['number'] as num?)?.toInt() ?? 0));
+      final firstRace = selectedSixliNumber == 1 ? 1 : 7;
+      final valid = races.asMap().entries.every((entry) {
+        final race = entry.value;
+        final number = (race['number'] as num?)?.toInt();
+        final poolNumber = (race['sixliNumber'] as num?)?.toInt();
+        final runners = race['runners'] as List<dynamic>? ?? <dynamic>[];
+        return number == firstRace + entry.key &&
+            (poolNumber == null || poolNumber == selectedSixliNumber) &&
+            runners.isNotEmpty;
+      });
+      if (valid) return races;
+    }
+    return null;
+  }
+
+  bool get hasVerifiedSelectedPool => verifiedSelectedPoolRaces != null;
+
+  Set<int> _verifiedHorseNumbers(Map<String, dynamic> race) {
+    final runners = race['runners'] as List<dynamic>? ?? <dynamic>[];
+    return runners.map((dynamic runner) {
+      final map = Map<String, dynamic>.from(runner as Map);
+      return (map['number'] as num?)?.toInt() ?? -1;
+    }).where((number) => number > 0).toSet();
+  }
 
   int get combinations =>
       hasAllLegs ? selections.fold<int>(1, (int v, Set<int> leg) => v * leg.length) : 0;
@@ -370,205 +396,77 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
 
   Future<void> _loadVenues() async {
     final int requestId = ++_venueRequestId;
-    // A date/venue refresh invalidates any older race-card request so an old
-    // response cannot leave the new programme behind a permanent spinner.
     ++_raceRequestId;
     _lastProgramRefreshAt = DateTime.now();
-    final String requestedDate = _isoDate(raceDate);
-    if (mounted) setState(() {
-      loadingVenues = true;
-      loadingRaces = false;
-      venuesMessage = 'TJK programı yükleniyor';
-    });
+    final requestedDate = _isoDate(raceDate);
+    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'TJK resmi programı doğrudan alınıyor'; });
     try {
-      final response = await http.get(
-        Uri.parse('$apiBaseUrl/api/races').replace(
-          queryParameters: <String, String>{
-            'date': requestedDate,
-          },
-        ),
-      ).timeout(const Duration(seconds: 180)); // Worker/TJK PDF akışı 35 saniyeyi aşabilir.
-      final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        final String userMessage = data['message']?.toString() ?? 'TJK programı alınamadı.';
-        final dynamic diagnosticData = data['diagnostics'];
-        final String diagnosticText = diagnosticData is Map
-            ? const JsonEncoder.withIndent('  ').convert(diagnosticData)
-            : '';
-        throw Exception(diagnosticText.isEmpty
-            ? userMessage
-            : '$userMessage\\nTEKNİK TEŞHİS:\\n$diagnosticText');
-      }
-      final List<dynamic> rows = data['venues'] as List<dynamic>? ?? <dynamic>[];
+      final rows = await _directApi.fetchVenues(requestedDate);
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
       setState(() {
-        venues = rows.map((dynamic e) => Map<String, dynamic>.from(e as Map)).toList();
-        // Keep every official TJK meeting selectable, including foreign and late-night races.
-        // Sixli availability is determined only after the selected meeting is loaded.
-        selectedVenueId = venues.isEmpty ? null : (venues.any((e) => e['id'].toString() == selectedVenueId)
-            ? selectedVenueId
-            : venues.first['id'].toString());
-        venuesMessage = venues.isEmpty ? 'Bu tarihte TJK programında yarış merkezi bulunamadı' : '${venues.length} TJK yarış merkezi bulundu';
-        loadingVenues = false;
-        raceRows = <Map<String, dynamic>>[];
-        programRaces = <Map<String, dynamic>>[];
-        sixliPools = <Map<String, dynamic>>[];
-        _clearActiveSelections();
+        venues = rows;
+        selectedVenueId = venues.isEmpty ? null :
+          (venues.any((e) => e['id'].toString() == selectedVenueId) ? selectedVenueId : venues.first['id'].toString());
+        venuesMessage = venues.isEmpty ? 'TJK programında yarış merkezi bulunamadı' : '${venues.length} TJK yarış merkezi bulundu';
+        loadingVenues = false; raceRows = []; programRaces = []; sixliPools = []; _clearActiveSelections();
       });
-      // Persist the resolved venue/date context so the same programme is
-      // reopened next time, even if the venue list order changes.
       unawaited(_persistSavedCoupons());
       if (selectedVenueId != null) await _loadSelectedRaces();
     } catch (error) {
-      if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
+      if (!mounted || requestId != _venueRequestId) return;
       setState(() {
-        venues = <Map<String, dynamic>>[];
-        selectedVenueId = null;
-        raceRows = <Map<String, dynamic>>[];
-        racesMessage = 'TJK programı alınamadı: $error'; // Gerçek hata kullanıcıdan gizlenmesin.
-        loadingRaces = false;
-        sixliPools = <Map<String, dynamic>>[];
-        _clearActiveSelections();
-        venuesMessage = 'TJK programı alınamadı: $error';
-        loadingVenues = false;
+        venues = []; selectedVenueId = null; raceRows = []; programRaces = []; sixliPools = [];
+        loadingVenues = false; loadingRaces = false;
+        venuesMessage = 'TJK doğrudan bağlantısı başarısız: $error';
+        racesMessage = venuesMessage; _clearActiveSelections();
       });
     }
   }
 
-  Future<void> _loadSelectedRaces() async {
+    Future<void> _loadSelectedRaces() async {
     final int requestId = ++_raceRequestId;
-    final String requestedDate = _isoDate(raceDate);
-    final venueId = selectedVenueId;
-    if (venueId == null) {
-      if (mounted) setState(() { loadingRaces = false; });
-      return;
-    }
-    if (mounted) setState(() {
-      loadingRaces = true;
-      racesMessage = 'Koşular yükleniyor';
-      raceRows = <Map<String, dynamic>>[];
-      programRaces = <Map<String, dynamic>>[];
-      sixliPools = <Map<String, dynamic>>[];
-    });
+    final requestedDate = _isoDate(raceDate);
+    final venue = venues.where((v) => v['id'].toString() == selectedVenueId).firstOrNull;
+    if (venue == null) { if (mounted) setState(() => loadingRaces = false); return; }
+    if (mounted) setState(() { loadingRaces=true; racesMessage='TJK resmi koşu ve at listesi okunuyor'; raceRows=[]; programRaces=[]; sixliPools=[]; });
     try {
-      final response = await http.get(Uri.parse('$apiBaseUrl/api/races').replace(
-        queryParameters: <String, String>{'date': requestedDate, 'venueId': venueId},
-      )).timeout(const Duration(seconds: 180));
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'Koşu verisi alınamadı');
-      }
-      final rawPools = data['sixliPools'] as List<dynamic>? ?? <dynamic>[];
-      final pools = rawPools.map((e) => Map<String, dynamic>.from(e as Map)).toList();
-
-      // Keep the selected sixli when it exists for this venue. If this venue
-      // only publishes one sixli, automatically fall back instead of leaving
-      // the screen stuck on an unavailable second sixli with an empty coupon.
-      Map<String, dynamic>? selectedPool;
-      for (final pool in pools) {
-        if ((pool['sixliNumber'] as num?)?.toInt() == selectedSixliNumber) {
-          selectedPool = pool;
-          break;
-        }
-      }
-      selectedPool ??= pools.isNotEmpty ? pools.first : null;
-      final effectiveSixliNumber =
-          (selectedPool?['sixliNumber'] as num?)?.toInt() ?? 1;
-      final rows = selectedPool == null ? <Map<String, dynamic>>[] :
-        (selectedPool['races'] as List<dynamic>? ?? <dynamic>[])
-            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-      if (rows.length != 6) {
-        if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
-        setState(() {
-          // Preserve every parsed race for display/AI analysis even when no
-          // complete six-race coupon pool exists for this foreign meeting.
-          programRaces = (data['races'] as List<dynamic>? ?? <dynamic>[])
-              .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-          raceRows = <Map<String, dynamic>>[];
-          sixliPools = pools;
-          selectedSixliNumber = effectiveSixliNumber;
-          loadingRaces = false;
-          racesMessage = selectedPool == null
-              ? (programRaces.isEmpty
-                  ? 'Bu hipodromun koşu verileri okunamadı'
-                  : '${programRaces.length} koşu bulundu; doğrulanmış altılı havuzu yok')
-              : 'Koşular bulundu ancak altılı programı eksik; yanlış ayaklar gösterilmedi';
-          _clearActiveSelections();
-          unawaited(_persistSavedCoupons());
-        });
-        return;
-      }
-      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
+      final data = await _directApi.fetchMeeting(requestedDate, venue);
+      final races=(data['races'] as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      final pools=(data['sixliPools'] as List).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      final selected=pools.where((p)=>p['sixliNumber']==selectedSixliNumber).firstOrNull ?? (pools.isNotEmpty?pools.first:null);
+      final effective=(selected?['sixliNumber'] as num?)?.toInt()??selectedSixliNumber;
+      final rows=(selected?['races'] as List? ?? []).map((e)=>Map<String,dynamic>.from(e as Map)).toList();
+      if(!mounted||requestId!=_raceRequestId||requestedDate!=_isoDate(raceDate))return;
       setState(() {
-        programRaces = (data['races'] as List<dynamic>? ?? <dynamic>[])
-            .map((e) => Map<String, dynamic>.from(e as Map)).toList();
-        raceRows = rows;
-        sixliPools = pools;
-        selectedSixliNumber = effectiveSixliNumber;
-        _restoreSelections(effectiveSixliNumber);
-        racesMessage = rows.isEmpty
-            ? (data['message']?.toString() ?? 'Ayrıştırılabilir koşu yok')
-            : '${rows.length} koşu • ${data['runnerCount'] ?? 0} at';
-        loadingRaces = false;
+        programRaces=races; sixliPools=pools; selectedSixliNumber=effective; raceRows=rows; loadingRaces=false;
+        racesMessage=pools.isEmpty?'${races.length} koşu okundu; altılı için altı doğrulanmış ayak bulunamadı.':'${races.length} TJK koşusu • ${data['runnerCount']} at';
+        if(rows.length==6)_restoreSelections(effective);else _clearActiveSelections();
       });
       unawaited(_persistSavedCoupons());
-    } catch (error) {
-      if (!mounted || requestId != _raceRequestId || requestedDate != _isoDate(raceDate) || venueId != selectedVenueId) return;
-      setState(() {
-        raceRows = <Map<String, dynamic>>[];
-        programRaces = <Map<String, dynamic>>[];
-        sixliPools = <Map<String, dynamic>>[];
-        racesMessage = 'Koşu verisi alınamadı: $error';
-        loadingRaces = false;
-      });
+    } catch(error) {
+      if(!mounted||requestId!=_raceRequestId)return;
+      setState(() { programRaces=[];raceRows=[];sixliPools=[];loadingRaces=false;_clearActiveSelections();racesMessage='TJK koşu verisi okunamadı: $error'; });
     }
   }
 
-  Future<void> analyzeAllRaces() async {
-    if (analyzingAllRaces || selectedVenueId == null) return;
-    final int requestId = ++_analysisRequestId;
-    final String requestedDate = _isoDate(raceDate);
-    final String requestedVenueId = selectedVenueId!;
-    setState(() {
-      analyzingAllRaces = true;
-      allRaceAnalyses = <Map<String, dynamic>>[];
-      allRaceAnalysisMessage = 'TJK programındaki bütün koşular yapay zekâ ile inceleniyor...';
-    });
-    try {
-      final response = await http.post(
-        Uri.parse('$apiBaseUrl/api/analyze-races'),
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'date': requestedDate,
-          'venueId': requestedVenueId,
-          'scenario': 'balanced',
-        }),
-      ).timeout(const Duration(seconds: 300));
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'Bütün koşular analiz edilemedi.');
-      }
-      final results = (data['analyses'] as List<dynamic>? ?? <dynamic>[])
-          .map((dynamic item) => Map<String, dynamic>.from(item as Map))
-          .toList();
-      if (!mounted || requestId != _analysisRequestId || requestedDate != _isoDate(raceDate) || requestedVenueId != selectedVenueId) return;
-      setState(() {
-        allRaceAnalyses = results;
-        allRaceAnalysisMessage =
-            '${data['aiRaceCount'] ?? 0}/${data['raceCount'] ?? results.length} koşu AI tarafından değerlendirildi. '
-            '${data['aiError'] ?? ''}'.trim();
-        analyzingAllRaces = false;
-      });
-    } catch (error) {
-      if (!mounted || requestId != _analysisRequestId || requestedDate != _isoDate(raceDate) || requestedVenueId != selectedVenueId) return;
-      setState(() {
-        allRaceAnalysisMessage = 'Analiz yapılamadı: $error';
-        analyzingAllRaces = false;
-      });
+    Future<void> analyzeAllRaces() async {
+    final races=verifiedSelectedPoolRaces;
+    if(analyzingAllRaces||selectedVenueId==null||races==null)return;
+    final requestId=++_analysisRequestId, date=_isoDate(raceDate);
+    final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
+    if(venue==null)return;
+    setState(() { analyzingAllRaces=true;allRaceAnalyses=[];allRaceAnalysisMessage='Gemini, doğrulanmış TJK verisini analiz ediyor...'; });
+    try{
+      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:'balanced',maxBudgetTL:budget);
+      if(!mounted||requestId!=_analysisRequestId||date!=_isoDate(raceDate))return;
+      setState(() { allRaceAnalyses=picks;allRaceAnalysisMessage='Gemini analizi tamamlandı • Resmî kaynak: TJK.';analyzingAllRaces=false; });
+    }catch(error){
+      if(!mounted||requestId!=_analysisRequestId)return;
+      setState(() { allRaceAnalysisMessage='Doğrudan analiz başarısız: $error';analyzingAllRaces=false; });
     }
   }
 
-  Widget _raceStatusCard() {
+    Widget _raceStatusCard() {
     final String message = loadingRaces
         ? 'TJK koşu ve at verileri yükleniyor...'
         : racesMessage.trim().isNotEmpty
@@ -599,6 +497,119 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
               style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.35),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sourceStatusCard() {
+    final bool tjkAvailable = venues.isNotEmpty || programRaces.isNotEmpty;
+    final String tjkStatus = loadingVenues || loadingRaces
+        ? 'Yükleniyor'
+        : tjkAvailable
+            ? 'Program verisi alındı'
+            : 'Doğrudan TJK bağlantısı bekleniyor';
+
+
+    Widget sourceRow(String name, String status, {bool primary = false}) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: <Widget>[
+            Expanded(
+              flex: 6,
+              child: Text(
+                name,
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: primary ? goldBright : Colors.white,
+                  fontSize: 12,
+                  fontWeight: primary ? FontWeight.w900 : FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              flex: 4,
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  status,
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white60, fontSize: 10),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: panel,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: borderCol),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          InkWell(
+            onTap: () => setState(() => _sourcesExpanded = !_sourcesExpanded),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      const Expanded(
+                        child: Text(
+                          'VERİ KAYNAKLARI',
+                          maxLines: 1,
+                          softWrap: false,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: gold,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        _sourcesExpanded ? Icons.expand_less : Icons.expand_more,
+                        color: gold,
+                        size: 20,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Kaynak: TJK',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.start,
+                    style: TextStyle(color: Colors.white60, fontSize: 10),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_sourcesExpanded) ...<Widget>[
+            const SizedBox(height: 5),
+            sourceRow('1. TJK · Ana program kaynağı', tjkStatus, primary: true),
+          ],
         ],
       ),
     );
@@ -749,53 +760,23 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
   Future<void> _checkProvider() async {
-    var reachable = false;
-    try {
-      final response = await http
-          .get(Uri.parse('$apiBaseUrl/api/status'))
-          .timeout(const Duration(seconds: 10));
-      final Map<String, dynamic> data =
-          jsonDecode(response.body) as Map<String, dynamic>;
-      reachable = response.statusCode == 200 && data['ok'] == true;
-      Map<String, dynamic>? aiCheck;
-      if (reachable && data['aiConfigured'] == true) {
-        final aiResponse = await http
-            .get(Uri.parse('$apiBaseUrl/api/ai-check'))
-            .timeout(const Duration(seconds: 20));
-        aiCheck = jsonDecode(aiResponse.body) as Map<String, dynamic>;
-      }
-      final aiConnected = aiCheck?['aiConnected'] == true;
-      if (!mounted) return;
-      setState(() {
-        serverReachable = reachable;
-        providerConfigured = reachable && aiConnected;
-        checkingProvider = false;
-        providerMessage = providerConfigured
-            ? 'Gemini API yanıt verdi • TJK yarış verisi ayrıca doğrulanacak'
-            : (!reachable
-                ? 'Sunucu yanıt vermedi'
-                : (data['aiConfigured'] != true
-                    ? 'TJK bağlantısı hazır • Gemini API anahtarı eksik'
-                    : 'Gemini bağlantısı doğrulanamadı • ${aiCheck?['error'] ?? 'API yanıtı alınamadı'}'));
-      });
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        providerConfigured = false;
-        serverReachable = reachable;
-        checkingProvider = false;
-        providerMessage = reachable
-            ? 'Gemini bağlantı kontrolü başarısız: $error'
-            : 'Sunucuya ulaşılamıyor';
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      checkingProvider = false;
+      serverReachable = true;
+      providerConfigured = _directApi.hasGeminiKey;
+      providerMessage = providerConfigured
+          ? 'Gemini anahtarı tanımlı • gerçek yanıt ilk analizde doğrulanacak'
+          : 'TJK doğrudan bağlantısı hazır • Gemini API anahtarı eksik';
+    });
   }
 
-  @override
+    @override
   void dispose() {
     _dayRolloverTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     budgetController.dispose();
+    _directApi.close();
     super.dispose();
   }
 
@@ -838,115 +819,28 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   String get _nextRiskScenario => const <String>['safe', 'balanced', 'surprise'][_couponGenerationCount % 3];
 
   Future<void> generateCoupon() async {
-    if (generatingCoupon) return;
-    final bool selectedPoolIsVerified = sixliPools.any((pool) =>
-        pool['sixliNumber'] == selectedSixliNumber &&
-        (pool['races'] as List<dynamic>? ?? <dynamic>[]).length == 6);
-    if (!selectedPoolIsVerified) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          backgroundColor: const Color(0xFF3A1118),
-          behavior: SnackBarBehavior.floating,
-          elevation: 8,
-          margin: const EdgeInsets.fromLTRB(14, 0, 14, 18),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFFFF4D5A), width: 1.2),
-          ),
-          duration: const Duration(seconds: 4),
-          content: const Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Padding(
-                padding: EdgeInsets.only(top: 2),
-                child: Icon(Icons.warning_rounded, color: Color(0xFFFF6670), size: 23),
-              ),
-              SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  'Bu hipodromda doğrulanmış altılı program yok. Altılı programı bulunan hipodromu seç.',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    height: 1.35,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      return;
-    }
-    if (budget <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Geçerli bir kupon bütçesi gir.')));
-      return;
-    }
-    final String riskScenario = _nextRiskScenario;
-    final int requestId = ++_couponRequestId;
-    final String requestedPoolKey = _poolKey();
-    final int requestedSixliNumber = selectedSixliNumber;
-    final String requestedDate = _isoDate(raceDate);
-    final String? requestedVenueId = selectedVenueId;
-    _saveActiveSelections();
-    setState(() { generatingCoupon = true; _couponGenerationCount++; });
-    try {
-      final response = await http.post(
-        Uri.parse('$apiBaseUrl/coupon'),
-        headers: const {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'date': requestedDate,
-          'venueId': requestedVenueId,
-          'budget': budget,
-          'sixliNumber': requestedSixliNumber,
-          'scenario': riskScenario,
-          if (couponReady)
-            'previousCoupon': selections.map((leg) => leg.toList()..sort()).toList(),
-        }),
-      ).timeout(const Duration(seconds: 240));
-      final Map<String, dynamic> data = jsonDecode(response.body) as Map<String, dynamic>;
-      if (response.statusCode != 200 || data['ok'] != true) {
-        throw Exception(data['message']?.toString() ?? 'Gerçek yarış verisi çözümlenemedi.');
+    if(generatingCoupon)return;
+    final races=verifiedSelectedPoolRaces;
+    if(races==null||races.length!=6){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Altı doğrulanmış TJK ayağı olmadan kupon üretilemez.')));return;}
+    if(budget<=0){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Geçerli bir kupon bütçesi gir.')));return;}
+    final scenario=_nextRiskScenario,requestId=++_couponRequestId,key=_poolKey(),date=_isoDate(raceDate);
+    final venue=venues.where((v)=>v['id'].toString()==selectedVenueId).firstOrNull;
+    if(venue==null)return;
+    _saveActiveSelections();setState(() { generatingCoupon=true;_couponGenerationCount++; });
+    try{
+      final picks=await _directApi.generatePicks(date:date,venue:venue['name'].toString(),races:races,scenario:scenario,maxBudgetTL:budget);
+      final generated=<Set<int>>[];
+      for(var i=0;i<6;i++){
+        final numbers=(picks[i]['horses'] as List).map((h)=>(h as Map)['number'] as int).toSet();
+        final allowed=_verifiedHorseNumbers(races[i]);
+        if(numbers.isEmpty||!numbers.every(allowed.contains))throw Exception('${i+1}. ayakta doğrulanmamış at seçimi reddedildi.');
+        generated.add(numbers);
       }
-      final List<dynamic> legs = data['legs'] as List<dynamic>;
-      if (legs.length != 6) {
-        throw Exception('Sunucu altı ayağın tamamını döndürmedi.');
-      }
-      final generatedSelections = legs.map((dynamic leg) {
-        final horses = leg['horses'] as List<dynamic>? ?? <dynamic>[];
-        return horses
-            .map((dynamic h) => (h['number'] as num).toInt())
-            .toSet();
-      }).toList();
-      if (generatedSelections.any((Set<int> horses) => horses.isEmpty)) {
-        throw Exception('Boş ayak içeren kupon kabul edilmedi.');
-      }
-      _savedSelectionsByPool[requestedPoolKey] =
-          generatedSelections.map((leg) => Set<int>.from(leg)).toList();
-      _readyPoolKeys.add(requestedPoolKey);
-      await _persistSavedCoupons();
-      if (mounted) {
-        setState(() {
-          if (_poolKey() == requestedPoolKey) {
-            for (var i = 0; i < 6; i++) {
-              selections[i]
-                ..clear()
-                ..addAll(generatedSelections[i]);
-            }
-            couponReady = true;
-          }
-        });
-      }
-    } catch (error) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(backgroundColor: panelLight, content: Text('Kupon oluşturulamadı: $error')),
-      );
-    } finally {
-      if (mounted && requestId == _couponRequestId) {
-        setState(() => generatingCoupon = false);
-      }
-    }
+      _savedSelectionsByPool[key]=generated;_readyPoolKeys.add(key);await _persistSavedCoupons();
+      if(mounted)setState(() { for(var i=0;i<6;i++){selections[i]..clear()..addAll(generated[i]);}couponReady=true; });
+    }catch(error){
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(backgroundColor:panelLight,content:Text('Kupon oluşturulamadı: $error')));
+    }finally{if(mounted&&requestId==_couponRequestId)setState(() => generatingCoupon=false);}
   }
 
   String dateLabel(DateTime d) {
@@ -962,13 +856,15 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
       backgroundColor: navy,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 34),
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 48),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
               _header(),
               const SizedBox(height: 8),
               _raceSelector(),
+              const SizedBox(height: 8),
+              _sourceStatusCard(),
               const SizedBox(height: 8),
               if (loadingRaces || (programRaces.isEmpty && racesMessage.isNotEmpty)) ...<Widget>[
                 _raceStatusCard(),
@@ -1648,3 +1544,5 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   }
 
 }
+
+extension _MainFirstOrNull<T> on Iterable<T> { T? get firstOrNull => isEmpty ? null : first; }

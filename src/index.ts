@@ -1,7 +1,23 @@
-// Deploy trigger: ensure the sequential TJK fetch fix is deployed.
+// Deploy trigger: ensure the sequential TJK fetch fix and smoke test are deployed.
 import { extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
-export interface Env { DATA_PROVIDER_CONFIGURED?: string; GEMINI_API_KEY?: string; GEMINI_MODEL?: string; DB?: unknown }
+interface D1Statement {
+  bind(...values: unknown[]): D1Statement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
+  run(): Promise<unknown>;
+}
+
+interface D1Database {
+  prepare(query: string): D1Statement;
+}
+
+export interface Env {
+  DATA_PROVIDER_CONFIGURED?: string;
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+  DB?: D1Database;
+}
 
 function getGeminiModel(env: Env): string {
   const configured = (env.GEMINI_MODEL || "").trim();
@@ -83,7 +99,7 @@ function raceTimeMinutes(value: string | null): number | null {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 }
 
-function completeSixliCount(races: Race[]): number {
+export function completeSixliCount(races: Race[]): number {
   const ordered = [...races].sort((a, b) => a.number - b.number);
   return [
     { pool: 1, firstRace: 1, lastRace: 6 },
@@ -100,6 +116,72 @@ function completeSixliCount(races: Race[]): number {
         race.runners.length > 0
       );
   }).length;
+}
+
+export type RaceSourceComparison = {
+  selectedSource: "html" | "pdf" | "none";
+  html: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number; missingSixliLegs: number };
+  pdf: { raceCount: number; runnerCount: number; completeSixliCount: number; emptyRunnerRaces: number; missingSixliLegs: number };
+  decision: string;
+  pdfError?: string | null;
+};
+
+function summarizeRaceSource(races: Race[]) {
+  const expectedPools = [
+    { pool: 1, firstRace: 1, lastRace: 6 },
+    { pool: 2, firstRace: 7, lastRace: 12 },
+  ];
+  const missingSixliLegs = expectedPools.reduce((total, range) => {
+    const poolIsPresent = races.some(race =>
+      race.sixliNumber === range.pool &&
+      race.number >= range.firstRace &&
+      race.number <= range.lastRace
+    );
+    if (!poolIsPresent) return total;
+    const missing = Array.from(
+      { length: 6 },
+      (_, index) => range.firstRace + index,
+    ).filter(number => !races.some(race =>
+      race.number === number &&
+      race.sixliNumber === range.pool &&
+      Array.isArray(race.runners) &&
+      race.runners.length > 0
+    )).length;
+    return total + missing;
+  }, 0);
+  return {
+    raceCount: races.length,
+    runnerCount: races.reduce((total, race) => total + (Array.isArray(race.runners) ? race.runners.length : 0), 0),
+    completeSixliCount: completeSixliCount(races),
+    emptyRunnerRaces: races.filter(race => !Array.isArray(race.runners) || race.runners.length === 0).length,
+    missingSixliLegs,
+  };
+}
+
+export function buildRaceSourceComparison(htmlRaces: Race[], pdfRaces: Race[]): RaceSourceComparison {
+  const html = summarizeRaceSource(htmlRaces);
+  const pdf = summarizeRaceSource(pdfRaces);
+  const htmlRank = [html.completeSixliCount, html.raceCount, html.runnerCount];
+  const pdfRank = [pdf.completeSixliCount, pdf.raceCount, pdf.runnerCount];
+  let selectedSource: RaceSourceComparison["selectedSource"] = "none";
+  for (let index = 0; index < htmlRank.length; index++) {
+    if (pdfRank[index] > htmlRank[index]) { selectedSource = "pdf"; break; }
+    if (htmlRank[index] > pdfRank[index]) { selectedSource = "html"; break; }
+  }
+  if (selectedSource === "none" && (html.raceCount > 0 || pdf.raceCount > 0)) {
+    selectedSource = html.raceCount > 0 ? "html" : "pdf";
+  }
+  const decision = selectedSource === "none"
+    ? "HTML ve PDF kaynaklarından ayrıştırılabilir koşu bulunamadı."
+    : selectedSource === "pdf"
+      ? "PDF kaynağı; doğrulanmış altılı sayısı, koşu sayısı ve at sayısı öncelik sırasıyla daha kapsamlı."
+      : "HTML kaynağı; doğrulanmış altılı sayısı, koşu sayısı ve at sayısı öncelik sırasıyla daha kapsamlı veya eşit.";
+  return { selectedSource, html, pdf, decision };
+}
+
+const raceSourceComparisons = new Map<string, RaceSourceComparison>();
+function raceSourceComparisonKey(venue: Venue): string {
+  return venue.url + "|" + (venue.programPdfUrl || "");
 }
 
 // If the official card repeats the unnumbered "6'lı Ganyan bu koşudan başlar"
@@ -137,6 +219,8 @@ async function fetchVenueRaces(venue: Venue): Promise<Race[]> {
 
 async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   let races: Race[] = [];
+  let htmlRaces: Race[] = [];
+  let pdfRaces: Race[] = [];
   let lastHttpStatus = 0;
   // TJK intermittently serves an incomplete/empty HTML response to edge
   // requests. Retry once with a desktop profile before falling back to PDF.
@@ -170,8 +254,10 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
         const bytes = new Uint8Array(await response.arrayBuffer());
         try {
           validateTjkPdfResponse(response, bytes, venue.url);
-          const pdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
-          if (pdfRaces.length > races.length) races = pdfRaces;
+          const parsedPdfRaces = normalizeSixliPoolNumbers(await parseTjkPdfBytes(bytes));
+          if (parsedPdfRaces.length > pdfRaces.length) pdfRaces = parsedPdfRaces;
+          const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+          races = comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
         } catch (pdfError) {
           console.warn("[tjk-pdf]", pdfError instanceof Error ? pdfError.message : String(pdfError));
         }
@@ -179,7 +265,9 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
         const html = await response.text();
         if (html.length > 500) {
           const parsed = normalizeSixliPoolNumbers(parseRaceProgram(html));
-          if (parsed.length > races.length) races = parsed;
+          if (parsed.length > htmlRaces.length) htmlRaces = parsed;
+          const comparison = buildRaceSourceComparison(htmlRaces, pdfRaces);
+          races = comparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
         }
       }
       if (completeSixliCount(races) >= 2) break;
@@ -189,31 +277,37 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   // HTML may contain a partial card (or no runner rows at all). Always try
   // the official programme PDF when fewer than six races were parsed or a
   // complete sixli could not be reconstructed.
-  if (races.length < 6 || completeSixliCount(races) < 2) {
-    const enriched = venue.programPdfUrl ? venue : await enrichVenueProgram(venue);
-    const pdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
-    if (completeSixliCount(pdfRaces) > completeSixliCount(races) ||
-        (completeSixliCount(pdfRaces) === completeSixliCount(races) && pdfRaces.length > races.length)) {
-      races = pdfRaces;
+  const enriched = await enrichVenueProgram(venue);
+  let pdfError: string | null = null;
+  if (enriched.programPdfUrl || races.length < 6 || completeSixliCount(races) < 2) {
+    try {
+      const fetchedPdfRaces = normalizeSixliPoolNumbers(await fetchAndParseTjkPdf(enriched));
+      if (fetchedPdfRaces.length > pdfRaces.length) pdfRaces = fetchedPdfRaces;
+    } catch (error) {
+      pdfError = error instanceof Error ? error.message.slice(0, 500) : String(error).slice(0, 500);
+      console.warn("[tjk-pdf-comparison]", pdfError);
     }
   }
+  const sourceComparison = { ...buildRaceSourceComparison(htmlRaces, pdfRaces), pdfError };
+  races = sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces;
   // Keep diagnostics out of public error messages; the API caller receives
   // a stable machine-readable failure instead of HTTP 200 with an empty card.
   if (!races.length && lastHttpStatus >= 400) {
     throw new Error("TJK program source returned HTTP " + lastHttpStatus + " and no parseable official PDF was found.");
   }
-  return normalizeSixliPoolNumbers(races);
+  raceSourceComparisons.set(raceSourceComparisonKey(venue), sourceComparison);
+  return normalizeSixliPoolNumbers(races.length ? races : sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces);
 }
 
-async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
+async function getVenueRaceStatus(venue: Venue, date: string, env: Env): Promise<Venue & {
   hasUpcomingRaces: boolean; hasPastRaces: boolean; nextRaceTime: string | null;
   upcomingRaceCount: number; hasSixliProgram: boolean; raceCount: number;
   runnerCount: number; dataError?: string;
+  diagnostics: { comparison: RaceSourceComparison };
   raceSummary: Array<{ number: number; runners: number; sixliNumber: number | null; sixliEvidence: string[] }>;
 }> {
   try {
-    const enriched = await enrichVenueProgram(venue);
-    const races = await fetchVenueRaces(enriched);
+    const races = await getTjkRacesFromD1(date, venue.id, env);
     const clock = getIstanbulClockMinutes();
     const timedRaces = races
       .map(race => ({ race, minutes: raceTimeMinutes(race.time) }))
@@ -223,7 +317,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       .sort((a, b) => a.minutes! - b.minutes!);
     const past = timedRaces.filter(item => item.minutes! < clock);
     return {
-      ...enriched,
+      ...venue,
       hasUpcomingRaces: upcoming.length > 0,
       hasPastRaces: timedRaces.length > 0 && upcoming.length === 0 && past.length > 0,
       nextRaceTime: upcoming[0]?.race.time ?? null,
@@ -231,6 +325,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       hasSixliProgram: completeSixliCount(races) > 0,
       raceCount: races.length,
       runnerCount: races.reduce((total, race) => total + race.runners.length, 0),
+      diagnostics: { comparison: raceSourceComparisons.get(raceSourceComparisonKey(venue)) ?? buildRaceSourceComparison(races, []) },
       raceSummary: races.map(race => ({
         number: race.number, runners: race.runners.length, sixliNumber: race.sixliNumber ?? null,
         sixliEvidence: (race.sixliEvidence || []).slice(0, 2),
@@ -244,6 +339,7 @@ async function getVenueRaceStatus(venue: Venue): Promise<Venue & {
       ...venue, hasUpcomingRaces: false, hasPastRaces: false, nextRaceTime: null,
       upcomingRaceCount: 0, hasSixliProgram: false, raceCount: 0, runnerCount: 0,
       raceSummary: [],
+      diagnostics: { comparison: raceSourceComparisons.get(raceSourceComparisonKey(venue)) ?? buildRaceSourceComparison([], []) },
       dataError: error instanceof Error ? error.message.slice(0, 700) : String(error).slice(0, 700),
     };
   }
@@ -261,26 +357,16 @@ function normalizeTjkDateInput(value: string): string | null {
   return iso && dateToTjk(iso) ? iso : null;
 }
 
-async function getTjkVenues(date: string, env: Env): Promise<Venue[]> {
+async function getTjkVenues(date: string, _env: Env): Promise<Venue[]> {
   const isoDate = normalizeTjkDateInput(date);
   if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
-  // Use one canonical key so ISO and TJK-formatted calls share the same cache
-  // entry and the daily-page query never becomes undefined/undefined/undefined.
+  // D1 is optional and deliberately not consulted. Discover the date-matched
+  // venue list from TJK's official daily programme on every cold cache miss.
   pruneHotCache(hotVenueCache);
   const cached = hotVenueCache.get(isoDate);
   if (cached && cached.expiresAt > Date.now()) return cloneVenues(cached.venues);
   const pending = inFlightVenueFetches.get(isoDate);
   if (pending) return cloneVenues(await pending);
-  // A Worker-local hot-cache hit is safe for this isolate only. Durable D1
-  // reads are intentionally blocked until a real binding and schema exist.
-  if (!env.DB) {
-    const blocked = new Error("BLOCKED_NO_D1_BINDING: D1 binding is not configured; no TJK fetch or synthetic venue fallback was attempted.");
-    (blocked as Error & { code?: string }).code = "BLOCKED_NO_D1_BINDING";
-    throw blocked;
-  }
-  const blocked = new Error("D1_PROGRAMME_STORE_NOT_CONFIGURED: DB binding exists but programme snapshot schema/read path is not configured.");
-  (blocked as Error & { code?: string }).code = "D1_PROGRAMME_STORE_NOT_CONFIGURED";
-  throw blocked;
   const operation = getTjkVenuesUncached(isoDate);
   inFlightVenueFetches.set(isoDate, operation);
   try {
@@ -319,9 +405,49 @@ async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: stri
 }
 
 async function getTjkVenuesUncached(_date: string): Promise<Venue[]> {
-  // Direct TJK network access from the Worker is disabled. A verified external
-  // sync must write a date-matched programme snapshot to a configured D1 store.
-  throw new Error("BLOCKED_NO_D1_BINDING: direct TJK fetch disabled; no synthetic venues were created.");
+  const [year, month, day] = _date.split("-");
+  const tjkDate = day + "/" + month + "/" + year;
+  const headers = {
+    Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+    "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
+    Referer: "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
+  };
+  // The public daily-program page is the normal browser entry point. The
+  // Data route is only a fallback because TJK may rate-limit that XHR route
+  // independently (HTTP 429) while leaving the public page available.
+  const endpoints = [
+    "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
+    "https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami",
+  ];
+  const failures: string[] = [];
+  for (const endpoint of endpoints) {
+    const url = new URL(endpoint);
+    url.searchParams.set("QueryParameter_Tarih", tjkDate);
+    try {
+      const response = await fetch(url.toString(), {
+        headers,
+        signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) {
+        failures.push(endpoint.includes("/Data/") ? "data:" + response.status : "page:" + response.status);
+        continue;
+      }
+      const body = await response.text();
+      const venues = getTjkVenuesFromOfficialCdn(_date, body);
+      if (venues.length) return venues;
+      failures.push(endpoint.includes("/Data/") ? "data:no-venues" : "page:no-venues");
+    } catch (error) {
+      failures.push((endpoint.includes("/Data/") ? "data:" : "page:") +
+        (error instanceof Error ? error.message.slice(0, 120) : String(error).slice(0, 120)));
+    }
+  }
+  const lastStatus = failures.some(value => value.endsWith("429")) ? 429 :
+    Number(failures.find(value => /:(\d{3})$/.test(value))?.match(/:(\d{3})$/)?.[1] || 0);
+  throw Object.assign(
+    new Error("TJK resmi günlük program sayfası ve veri servisi kullanılamadı: " + failures.join(" | ")),
+    { code: lastStatus ? "TJK_HTTP_" + lastStatus : "TJK_OFFICIAL_PROGRAM_UNAVAILABLE", httpStatus: lastStatus || undefined },
+  );
 }
 
 type Runner = {
@@ -330,6 +456,164 @@ type Runner = {
   agf: number | null; odds: number | null; raw: string[];
 };
 type Race = { number: number; title: string; time: string | null; distance: string | null; surface: string | null; sixliStart?: boolean; sixliNumber?: number | null; sixliEvidence?: string[]; runners: Runner[] };
+
+type StoredTjkProgramme = {
+  programme_date: string;
+  venue_id: string;
+  venue_name: string;
+  venue_url: string;
+  program_pdf_url: string | null;
+  race_count: number;
+  runner_count: number;
+  races_json: string;
+};
+
+function makeCodedError(code: string, message?: string): Error {
+  return Object.assign(new Error(message ?? code), { code });
+}
+
+function isMissingSnapshotTableError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such table:\s*tjk_programme_snapshots|no such column:|has no column named|no column named/i.test(msg);
+}
+
+// Only an authorized sync/cron path may call this writer; never expose it
+// through a public HTTP endpoint.
+async function writeTjkProgrammeSnapshot(
+  env: Env,
+  date: string,
+  venue: Venue,
+  races: Race[],
+  sourceUrl?: string,
+): Promise<void> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+  if (!races.length || races.some((race) => !Array.isArray(race.runners) || !race.runners.length)) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INCOMPLETE");
+  }
+
+  const runnerCount = races.reduce((sum, race) => sum + race.runners.length, 0);
+  try {
+    await env.DB.prepare(`
+      INSERT INTO tjk_programme_snapshots (
+        programme_date, venue_id, venue_name, venue_url, program_pdf_url,
+        source_url, fetched_at, race_count, runner_count, races_json
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(programme_date, venue_id)
+      DO UPDATE SET
+        venue_name = excluded.venue_name,
+        venue_url = excluded.venue_url,
+        program_pdf_url = excluded.program_pdf_url,
+        source_url = excluded.source_url,
+        fetched_at = excluded.fetched_at,
+        race_count = excluded.race_count,
+        runner_count = excluded.runner_count,
+        races_json = excluded.races_json
+    `).bind(
+      date,
+      venue.id,
+      venue.name,
+      venue.url,
+      venue.programPdfUrl ?? null,
+      sourceUrl ?? venue.url,
+      new Date().toISOString(),
+      races.length,
+      runnerCount,
+      JSON.stringify(races),
+    ).run();
+  } catch (err) {
+    if (isMissingSnapshotTableError(err)) {
+      throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+    }
+    throw err;
+  }
+}
+
+async function syncTjkProgrammeToD1(env: Env, date: string): Promise<{ venueCount: number; storedCount: number; errors: string[] }> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
+  const venues = await getTjkVenuesUncached(isoDate);
+  let storedCount = 0;
+  const errors: string[] = [];
+  // Fetch and persist one meeting at a time to keep PDF parsing within Worker
+  // memory limits. A failed meeting does not invalidate other verified cards.
+  for (const discoveredVenue of venues) {
+    try {
+      const venue = await enrichVenueProgram(discoveredVenue);
+      const races = await fetchVenueRaces(venue);
+      if (!races.length || races.some((race) => !race.runners.length)) {
+        errors.push(venue.name + ": TJK race/runner data was incomplete");
+        continue;
+      }
+      const normalized = await inferSixliStartsWithGemini(env, date, venue.name, races);
+      await writeTjkProgrammeSnapshot(env, date, venue, normalized, venue.url);
+      storedCount++;
+    } catch (error) {
+      errors.push( discoveredVenue.name + ": " + (error instanceof Error ? error.message : String(error)) );
+    }
+  }
+  if (!storedCount) throw new Error("TJK_SYNC_NO_VALID_SNAPSHOTS: " + errors.join(" | "));
+  return { venueCount: venues.length, storedCount, errors };
+}
+
+async function getTjkVenuesFromD1(date: string, env: Env): Promise<Venue[]> {
+  if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
+
+  let result: { results: StoredTjkProgramme[] };
+  try {
+    result = await env.DB.prepare(`
+      SELECT
+        programme_date, venue_id, venue_name, venue_url,
+        program_pdf_url, race_count, runner_count, races_json
+      FROM tjk_programme_snapshots
+      WHERE programme_date = ?
+      ORDER BY venue_name
+    `).bind(date).all<StoredTjkProgramme>();
+  } catch (err) {
+    if (isMissingSnapshotTableError(err)) {
+      throw makeCodedError("D1_PROGRAMME_STORE_NOT_CONFIGURED");
+    }
+    throw err;
+  }
+
+  if (!result.results.length) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND");
+  }
+
+  return result.results.map((row) => ({
+    id: row.venue_id,
+    name: row.venue_name,
+    url: row.venue_url,
+    programPdfUrl: row.program_pdf_url ?? undefined,
+  }));
+}
+
+async function fetchOfficialTjkRacesFallback(date: string, venueId: string): Promise<Race[]> {
+  const venues = await getTjkVenuesUncached(date);
+  const discovered = venues.find((venue) => venue.id === venueId);
+  if (!discovered) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND", "Seçilen hipodrom TJK'nın bu tarihli resmi programında bulunamadı.");
+  const venue = await enrichVenueProgram(discovered);
+  const races = await fetchVenueRaces(venue);
+  if (!races.length) throw makeCodedError("TJK_PUBLIC_PROGRAM_UNAVAILABLE", "TJK HTML/PDF kaynağından ayrıştırılabilir koşu verisi alınamadı.");
+  if (races.some((race) => !Array.isArray(race.runners) || race.runners.length === 0)) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "TJK HTML/PDF fallback verisi eksik koşucu içeriyor.");
+  }
+  return normalizeSixliPoolNumbers(races);
+}
+
+async function getTjkRacesFromD1(
+  date: string,
+  venueId: string,
+  _env: Env,
+): Promise<Race[]> {
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date; expected YYYY-MM-DD or DD/MM/YYYY.");
+  // TJK HTML/PDF is the source of truth. No D1 binding, table, or snapshot is
+  // required for public programme reads.
+  return fetchOfficialTjkRacesFallback(isoDate, venueId);
+}
+
 function extractSixliEvidence(value: string): string[] {
   const normalized = value
     .replace(/<[^>]*>/g, " ")
@@ -760,13 +1044,12 @@ type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string; bank
 type ResearchSource = { id: string; name: string; url: string; role: string };
 type ResearchResult = { id: string; name: string; status: "read" | "unavailable" | "stale_or_unmatched"; excerpt?: string; error?: string };
 const RESEARCH_SOURCES: ResearchSource[] = [
-  { id: "puanli_bulten", name: "Puanlı Bülten", url: "https://puanlibulten.com/", role: "bağımsız puan, AGF ve form" },
-  { id: "beygir", name: "Beygir", url: "https://www.beygir.com/", role: "bülten, form, jokey ve koşu verisi" },
-  { id: "hipodrom", name: "Hipodrom", url: "https://www.hipodrom.com/", role: "yarış yorumu ve performans" },
+  { id: "fanatik_hipodrom", name: "Fanatik Hipodrom", url: "https://www.fanatik.com.tr/at-yarisi", role: "yarış haberleri ve uzman yorumları" },
+  { id: "puanli_altili_bulten", name: "Puanlı Altılı Bülten", url: "https://bayganyan.com/puanli-bulten", role: "puanlı bülten ve altılı değerlendirmesi" },
+  { id: "ebayi", name: "eBayi", url: "https://ebayi.org/", role: "resmî yarış programı ve bülten" },
+  { id: "istinye_ganyan", name: "İstinye Ganyan", url: "https://istinyeganyan.com/ganyan/tahminler/", role: "günlük koşu yorumları ve altılı tahminleri" },
   { id: "altili_ganyan", name: "Altılı Ganyan", url: "https://www.altiliganyan.com/", role: "editör yorumu ve hazır kupon" },
-  { id: "bilyoner", name: "Bilyoner", url: "https://www.bilyoner.com/tjk/at-yarisi-tahminleri", role: "uzman kuponları ve sürpriz seçimleri" },
-  { id: "tjk_bulten", name: "TJK Bülten", url: "https://tjkbulten.com/", role: "bağımsız bülten ve model görüşü" },
-  { id: "ganyantime", name: "GanyanTime", url: "https://www.ganyantime2.com/", role: "çoklu bülten karşılaştırması, puan ve hazır kuponlar" },
+  { id: "hipodrom_hazir_kuponlar", name: "Hipodrom Hazır Kuponlar", url: "https://www.hipodrom.com/", role: "uzman kuponları ve yarış analizleri" },
 ];
 function htmlToResearchText(html: string): string {
   return html.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
@@ -986,7 +1269,7 @@ async function extractTjkPdfLines(bytes: Uint8Array): Promise<string[]> {
     return [];
   }
 }
-function parseTjkPdfLines(lines: string[]): Race[] {
+export function parseTjkPdfLines(lines: string[]): Race[] {
   const races: Race[] = [];
   let current: Race | null = null;
   let pendingSixliNumber: number | null = null;
@@ -1224,6 +1507,14 @@ async function enrichVenueProgram(venue: Venue): Promise<Venue> {
   return venue;
 }
 export default {
+  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const date = getIstanbulDateISO();
+    ctx.waitUntil(syncTjkProgrammeToD1(env, date).then((result) => {
+      console.log("[tjk-sync]", JSON.stringify({ date, ...result }));
+    }).catch((error) => {
+      console.error("[tjk-sync-failed]", date, error instanceof Error ? error.message : String(error));
+    }));
+  },
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
@@ -1322,13 +1613,14 @@ export default {
           eligibleVenues = [];
           const venueDiagnostics: Array<Record<string, unknown>> = [];
           for (const venue of venues) {
-            const status = await getVenueRaceStatus(venue);
+            const status = await getVenueRaceStatus(venue, isoDate, env);
             if (status.hasSixliProgram) eligibleVenues.push(status);
             venueDiagnostics.push({
               venue: venue.name, venueId: venue.id, raceCount: status.raceCount,
               runnerCount: status.runnerCount, hasSixliProgram: status.hasSixliProgram,
               pdfUrl: status.programPdfUrl ?? null, dataError: status.dataError ?? null,
               races: status.raceSummary ?? null,
+              diagnostics: status.diagnostics,
             });
           }
           if (!eligibleVenues.length) {
@@ -1354,10 +1646,11 @@ export default {
         }
         if (requestedId && selected.length === 0) return json({ ok: false, source: "TJK", date: isoDate, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Seçilen merkez bu tarihte TJK programında bulunmuyor." }, 404);
         let races: Race[] = [];
+        let comparison: RaceSourceComparison = buildRaceSourceComparison([], []);
         if (requestedId) {
-          selected = [await enrichVenueProgram(selected[0])];
           try {
-            races = await fetchVenueRaces(selected[0]);
+            races = await getTjkRacesFromD1(isoDate, selected[0].id, env);
+            comparison = raceSourceComparisons.get(raceSourceComparisonKey(selected[0])) ?? buildRaceSourceComparison(races, []);
             races = await inferSixliStartsWithGemini(env, isoDate, selected[0].name, races);
             if (!races.length) {
               let diagnostics: Record<string, unknown> = {
@@ -1448,6 +1741,7 @@ export default {
               races: poolRaces.length === 6 ? poolRaces : [] };
           }).filter(pool => pool.races.length === 6),
           sixliRaces: (() => { const i = races.findIndex(r => r.sixliStart); return i >= 0 ? races.slice(i, i + 6) : []; })(),
+          diagnostics: requestedId ? { comparison } : undefined,
           structuredDataAvailable: races.length > 0, predictionsEnabled: Boolean(env.GEMINI_API_KEY) && races.length > 0,
           programPdfUrl: requestedId ? selected[0].programPdfUrl ?? null : null,
           message: races.length ? "Yarış programı sayfası tarandı; ayrıştırılabilen koşular döndürüldü." : "Yarış merkezi bulundu ancak TJK sayfasından yapılandırılmış koşu/at tablosu okunamadı.",
@@ -1467,7 +1761,7 @@ export default {
         const venues = await getTjkVenues(dateToTjk(isoDate)!, env);
         const venue = venues.find(item => item.id === body.venueId);
         if (!venue) return json({ ok: false, error: "VENUE_NOT_IN_TJK_PROGRAM", message: "Hipodrom bu tarihin TJK programında bulunamadı." }, 404);
-        const races = await fetchVenueRaces(venue);
+        const races = await getTjkRacesFromD1(isoDate, venue.id, env);
         if (!races.length) return json({ ok: false, error: "RACE_DATA_UNAVAILABLE", message: "TJK programından analiz edilebilir koşu verisi alınamadı." }, 503);
         const scenario = normalizeScenario(body.scenario);
         const domestic = isDomesticVenue(venue.name);
@@ -1550,7 +1844,7 @@ export default {
         const scanErrors: string[] = [];
         for (const candidateVenue of candidateVenues) {
           try {
-            const rawParsed = await fetchVenueRaces(candidateVenue);
+            const rawParsed = await getTjkRacesFromD1(isoDate, candidateVenue.id, env);
             const parsed = await inferSixliStartsWithGemini(env, isoDate, candidateVenue.name, rawParsed);
             if (parsed.length < 6) { scanErrors.push(candidateVenue.name + ": TJK koşu tablosu okunamadı"); continue; }
             const startIndex = parsed.findIndex(r => r.sixliNumber === selectedSixliNumber);

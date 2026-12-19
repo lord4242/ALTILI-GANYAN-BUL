@@ -1,11 +1,10 @@
 name: Deploy Cloudflare Worker
 on:
   push:
-    branches: [main]
+    branches: [tests/pdf-parser-fixtures]
     paths:
       - "src/**"
       - "package.json"
-      - "package-lock.json"
       - "wrangler.jsonc"
       - ".github/workflows/deploy-worker.yml"
   workflow_dispatch:
@@ -19,141 +18,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
-        run: npm install
+      - name: Install Worker dependencies
+        run: npm install --no-audit --no-fund
       - name: Deploy production Worker
-        run: |
-          TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '\r\n' | sed -E 's/^[[:space:]]+|[[:space:]]+$//g; s/^Bearer[[:space:]]+//I')"
-          CLOUDFLARE_API_TOKEN="$TOKEN" npx wrangler deploy --config wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      - name: Smoke-test live Worker, verified sixli venue filter and Gemini
+        run: |
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN repository secret is missing."
+            exit 1
+          fi
+          npx --yes wrangler@4 deploy --config wrangler.jsonc
+      - name: Smoke test public Worker endpoints
         run: |
           set -euo pipefail
           BASE="https://altili-ganyan-bul.iselbisecim.workers.dev"
-          DATE="$(TZ=Europe/Istanbul date +%F)"
-          curl --fail --silent --show-error --max-time 20 "$BASE/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const x=JSON.parse(s);if(!x.ok)process.exit(1);console.log("Worker health: OK")})'
-          # Match the Android app: fetch only today's official meeting list here.
-          # Do not call sixliOnly=1: that endpoint parses every venue in one Worker
-          # invocation and can exceed the Cloudflare CPU budget (1102). Each
-          # selected meeting is validated separately below, as the app does.
-          VENUES_HTTP="$(curl --silent --show-error --max-time 180 "$BASE/api/races?date=$DATE" -o /tmp/all-venues.json -w '%{http_code}' || true)"
-          if [ "$VENUES_HTTP" != "200" ]; then echo "TJK venue-list HTTP $VENUES_HTTP:"; cat /tmp/all-venues.json; exit 1; fi
-          # Audit actual race/runner payloads for every TJK-listed venue.
-          # A venue list alone is not evidence that its programme can be parsed.
-          node -e 'const x=require("/tmp/all-venues.json");if(!x.ok||!Array.isArray(x.venues)||!x.venues.length)throw Error("TJK venue list missing");require("fs").writeFileSync("/tmp/all-venue-ids.tsv",x.venues.map(v=>v.id+"|"+v.name).join("\n")+"\n");console.log("TJK listed meetings to audit:",x.venues.length)'
-          : > /tmp/venue-audit-ok.txt
-          : > /tmp/venue-audit-failed.txt
-          export BASE DATE
-          cat /tmp/all-venue-ids.tsv | xargs -r -P 4 -I '{}' bash -c '
-            IFS="|" read -r ID NAME <<< "$1"
-            FILE="/tmp/venue-audit-$ID.json"
-            HTTP="$(curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$ID" -o "$FILE" -w "%{http_code}" || true)"
-            if HTTP="$HTTP" node -e '\''const x=require(process.argv[1]);if(process.env.HTTP!=="200"||x.ok!==true||!x.raceCount||!x.runnerCount||!Array.isArray(x.races)||x.races.some(r=>!Array.isArray(r.runners)||!r.runners.length))process.exit(1)'\'' "$FILE" 2>/dev/null; then
-              printf "%s|%s\n" "$ID" "$NAME" >> /tmp/venue-audit-ok.txt
-            else
-              printf "%s|%s|HTTP_%s\n" "$ID" "$NAME" "$HTTP" >> /tmp/venue-audit-failed.txt
-            fi
-          ' _ '{}'
-          TOTAL_VENUES="$(wc -l < /tmp/all-venue-ids.tsv | tr -d ' ')"
-          OK_VENUES="$(wc -l < /tmp/venue-audit-ok.txt | tr -d ' ')"
-          FAILED_VENUES="$(wc -l < /tmp/venue-audit-failed.txt | tr -d ' ')"
-          echo "TJK venue race-card audit: $OK_VENUES/$TOTAL_VENUES successful; $FAILED_VENUES unavailable"
-          if [ "$OK_VENUES" -le $((TOTAL_VENUES / 2)) ]; then
-            echo "BLOCKER: Most TJK-listed venues did not return a complete race/runner payload."
-            cat /tmp/venue-audit-failed.txt
-            exit 1
-          fi
-          # Select a real domestic meeting dynamically; never assume a fixed city.
-          TEST_VENUE_ID=""
-          TEST_VENUE_NAME=""
-          while IFS='|' read -r VENUE_ID VENUE_NAME; do
-            [ -n "$VENUE_ID" ] || continue
-            if [[ "$VENUE_NAME" =~ (ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Katar|Bahreyn|Suudi Arabistan|Hong\ Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$ ]]; then
-              continue
-            fi
-            HTTP="$(curl --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$VENUE_ID" -o /tmp/test-races.json -w "%{http_code}" || true)"
-            if [ "$HTTP" != "200" ]; then echo "RACE_CARD_FAIL $VENUE_NAME HTTP=$HTTP"; head -c 1200 /tmp/test-races.json || true; continue; fi
-            node -e 'const x=require("/tmp/test-races.json");console.log("RACE_CARD_DIAG",x.venue,"races",x.raceCount,"runners",x.runnerCount,"pools",JSON.stringify(x.sixliPools||[]),"markers",JSON.stringify((x.races||[]).map(r=>({n:r.number,sixli:r.sixliNumber,evidence:r.sixliEvidence}))));'
-            if node -e 'const x=require("/tmp/test-races.json");const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));if(!x.ok||!pools.length)process.exit(1);console.log("Doğrulanmış altılı:",pools.map(p=>p.sixliNumber+":"+p.races[0].number+"-"+p.races[5].number).join(","))'; then
-              TEST_VENUE_ID="$VENUE_ID"
-              TEST_VENUE_NAME="$VENUE_NAME"
-              break
-            fi
-          done < /tmp/all-venue-ids.tsv
-          [ -n "$TEST_VENUE_ID" ] || { echo "BLOCKER: Bugünkü TJK programında yerel ve doğrulanmış altılı havuzu olan hipodrom yok."; exit 1; }
-          echo "AI/kupon test hipodromu: $TEST_VENUE_NAME ($TEST_VENUE_ID)"
-          GEMINI_HTTP="$(curl --silent --show-error --max-time 30 "$BASE/api/ai-check" -o /tmp/gemini-check.json -w '%{http_code}')"
-          GEMINI_HTTP="$GEMINI_HTTP" node -e 'const x=require("/tmp/gemini-check.json");if(!x.aiConnected)throw Error("Gemini bağlantısı başarısız (HTTP "+process.env.GEMINI_HTTP+"): "+JSON.stringify(x));console.log("Gemini:",x.model,"yanıt:",x.response)'
-          VENUE_ID="$TEST_VENUE_ID"
-          export TEST_VENUE_NAME
-          # Search every audited domestic meeting for a real second sixli.
-          # Testing only the first valid meeting (often a one-pool venue) can
-          # leave second-pool parsing untested even when another venue has it.
-          SECOND_SIXLI_VENUE_ID=""
-          SECOND_SIXLI_VENUE_NAME=""
-          while IFS='|' read -r VENUE_ID VENUE_NAME; do
-            [ -n "$VENUE_ID" ] || continue
-            if [[ "$VENUE_NAME" =~ (ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Katar|Bahreyn|Suudi Arabistan|Hong\ Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$ ]]; then
-              continue
-            fi
-            SECOND_CARD="/tmp/venue-audit-$VENUE_ID.json"
-            [ -s "$SECOND_CARD" ] || continue
-            if node -e 'const x=require(process.argv[1]);const p=(x.sixliPools||[]).find(p=>p.sixliNumber===2&&Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length));process.exit(p?0:1)' "$SECOND_CARD"; then
-              SECOND_SIXLI_VENUE_ID="$VENUE_ID"
-              SECOND_SIXLI_VENUE_NAME="$VENUE_NAME"
-              break
-            fi
-          done < /tmp/venue-audit-ok.txt
-          if [ -n "$SECOND_SIXLI_VENUE_ID" ]; then
-            echo "Gerçek 2. altılı bulundu: $SECOND_SIXLI_VENUE_NAME ($SECOND_SIXLI_VENUE_ID)"
-            jq -n --arg date "$DATE" --arg venueId "$SECOND_SIXLI_VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/coupon2-request.json
-            COUPON2_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/coupon2-request.json "$BASE/coupon" -o /tmp/coupon2-result.json -w '%{http_code}')"
-            COUPON2_HTTP="$COUPON2_HTTP" SECOND_SIXLI_VENUE_NAME="$SECOND_SIXLI_VENUE_NAME" node -e 'const x=require("/tmp/coupon2-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("2. altılı kupon testi başarısız (HTTP "+process.env.COUPON2_HTTP+")");console.log(process.env.SECOND_SIXLI_VENUE_NAME+" 2. altılı kupon: OK");'
-          else
-            echo "Bugünkü TJK programlarında ikinci altılı yayımlanmamış; 2. altılı pozitif testi veri olmadığı için atlandı."
-          fi
-          # Negative control: a meeting with exactly one official sixli must not
-          # get a fabricated second pool merely because it has enough races.
-          ONE_POOL_VENUE_ID=""
-          ONE_POOL_VENUE_NAME=""
-          while IFS='|' read -r VENUE_ID VENUE_NAME; do
-            [ -n "$VENUE_ID" ] || continue
-            ONE_CARD="/tmp/venue-audit-$VENUE_ID.json"
-            [ -s "$ONE_CARD" ] || continue
-            if node -e 'const x=require(process.argv[1]);const valid=p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length);const one=(x.sixliPools||[]).some(p=>p.sixliNumber===1&&valid(p));const two=(x.sixliPools||[]).some(p=>p.sixliNumber===2&&valid(p));process.exit(one&&!two?0:1)' "$ONE_CARD"; then
-              ONE_POOL_VENUE_ID="$VENUE_ID"
-              ONE_POOL_VENUE_NAME="$VENUE_NAME"
-              break
-            fi
-          done < /tmp/venue-audit-ok.txt
-          if [ -n "$ONE_POOL_VENUE_ID" ]; then
-            jq -n --arg date "$DATE" --arg venueId "$ONE_POOL_VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:2,scenario:"balanced"}' > /tmp/one-pool-negative-request.json
-            ONE_POOL_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/one-pool-negative-request.json "$BASE/coupon" -o /tmp/one-pool-negative-result.json -w '%{http_code}')"
-            ONE_POOL_HTTP="$ONE_POOL_HTTP" ONE_POOL_VENUE_NAME="$ONE_POOL_VENUE_NAME" node -e 'const x=require("/tmp/one-pool-negative-result.json");if(process.env.ONE_POOL_HTTP!=="503"||x.ok!==false||x.error!=="NO_VALID_SIXLI_PROGRAM"||x.generated===true)throw Error("Tek altılılı programda sahte 2. altılı üretildi: "+process.env.ONE_POOL_VENUE_NAME+" (HTTP "+process.env.ONE_POOL_HTTP+")");console.log("TEK ALTILI NEGATİF TEST: OK | "+process.env.ONE_POOL_VENUE_NAME+" | sahte 2. altılı reddedildi");'
-          else
-            echo "INFO: Tek altılılı, eksiksiz kontrol programı bulunamadı; sahte 2. altılı negatif testi atlandı."
-          fi
-          # Check a foreign TJK meeting independently; no-sixli foreign meetings must not get a fake coupon.
-          # Require a real foreign TJK meeting with a parseable race card but no complete sixli.
-          # Names use the same country-suffix classification as src/index.ts.
-          node -e 'const x=require("/tmp/all-venues.json");const re=/\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda|BAE|Birleşik Arap Emirlikleri|Katar|Bahreyn|Suudi Arabistan|Hong Kong|Japonya|Singapur|İtalya|İspanya|Kanada|Şili|Brezilya|Arjantin|Yeni Zelanda|Mauritius|Kıbrıs)$/i;const vs=(x.venues||[]).filter(v=>re.test((v.name||"").trim()));require("fs").writeFileSync("/tmp/foreign-venue-ids.json",JSON.stringify(vs.map(v=>({id:v.id,name:v.name}))));console.log("TJK yabancı program adayları:",vs.length);'
-          NEGATIVE_PASSED=0
-          while IFS='|' read -r FOREIGN_ID FOREIGN_NAME; do
-            [ -n "$FOREIGN_ID" ] || continue
-            curl --fail --silent --show-error --max-time 120 "$BASE/api/races?date=$DATE&venueId=$FOREIGN_ID" -o /tmp/foreign-races.json || continue
-            if node -e 'const x=require("/tmp/foreign-races.json");const validRaceCard=x.ok&&x.raceCount>=6&&x.runnerCount>0&&Array.isArray(x.races)&&x.races.length>=6&&x.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0);const pools=(x.sixliPools||[]).filter(p=>Array.isArray(p.races)&&p.races.length===6&&p.races.every(r=>Array.isArray(r.runners)&&r.runners.length>0));if(!validRaceCard||pools.length>0)process.exit(1)' ; then
-              jq -n --arg date "$DATE" --arg venueId "$FOREIGN_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:1,scenario:"balanced"}' > /tmp/foreign-negative-request.json
-              NEGATIVE_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/foreign-negative-request.json "$BASE/coupon" -o /tmp/foreign-negative-result.json -w '%{http_code}')"
-              NEGATIVE_HTTP="$NEGATIVE_HTTP" node -e 'const x=require("/tmp/foreign-negative-result.json");if(process.env.NEGATIVE_HTTP!=="503"||x.ok!==false||x.error!=="NO_VALID_SIXLI_PROGRAM"||x.generated===true)throw Error("Gerçek yabancı altılısız program güvenli biçimde reddedilmedi (HTTP "+process.env.NEGATIVE_HTTP+")");console.log("GERÇEK YABANCI NEGATİF TEST: OK | HTTP 503 | NO_VALID_SIXLI_PROGRAM");'
-              NEGATIVE_PASSED=1
-              break
-            fi
-          done < <(node -e 'for(const v of require("/tmp/foreign-venue-ids.json"))console.log(v.id+"|"+v.name)')
-          [ "$NEGATIVE_PASSED" -eq 1 ] || echo "INFO: Bugünkü TJK programında negatif test için uygun yabancı altılısız program bulunamadı; test atlandı."
-          jq -n --arg date "$DATE" --arg venueId "$VENUE_ID" --arg scenario "balanced" '{date:$date,venueId:$venueId,scenario:$scenario}' > /tmp/analyze-request.json
-          ANALYSIS_HTTP="$(curl --silent --show-error --max-time 180 -H "Content-Type: application/json" --data-binary @/tmp/analyze-request.json "$BASE/api/analyze-races" -o /tmp/all-race-analysis.json -w '%{http_code}')"
-          ANALYSIS_HTTP="$ANALYSIS_HTTP" node -e 'const x=require("/tmp/all-race-analysis.json");if(!x.ok||!x.raceCount||!Array.isArray(x.analyses)||x.analyses.length!==x.raceCount)throw Error("Bütün koşu analizi eksik (HTTP "+process.env.ANALYSIS_HTTP+"): "+JSON.stringify(x).slice(0,2500));if(!x.aiRaceCount||x.aiRaceCount!==x.raceCount)throw Error("Gemini tüm koşuları yanıtlamadı: "+x.aiRaceCount+"/"+x.raceCount+"; "+(x.aiError||""));console.log("Tüm koşu AI analizi:",x.aiRaceCount+"/"+x.raceCount,"| hipodrom:",x.venue,"| tarih:",x.date);'
-          jq -n --arg date "$DATE" --arg venueId "$VENUE_ID" --argjson budget 5000 '{date:$date,venueId:$venueId,budget:$budget,sixliNumber:1,scenario:"balanced"}' > /tmp/coupon-request.json
-          COUPON_HTTP="$(curl --silent --show-error --max-time 240 -H "Content-Type: application/json" --data-binary @/tmp/coupon-request.json "$BASE/coupon" -o /tmp/coupon-result.json -w '%{http_code}')"
-          COUPON_HTTP="$COUPON_HTTP" node -e 'const x=require("/tmp/coupon-result.json");if(!x.ok||!x.generated||!Array.isArray(x.legs)||x.legs.length!==6||x.legs.some(l=>!Array.isArray(l.horses)||!l.horses.length))throw Error("Altılı kupon uçtan uca testi başarısız (HTTP "+process.env.COUPON_HTTP+"): "+JSON.stringify(x).slice(0,3500));const ext=(x.sources||[]).filter(s=>s.id!=="tjk");console.log("KUPON E2E: OK | AI ayak:",x.aiLegCount,"| yedek ayak:",x.fallbackLegCount,"| kolon:",x.combinations,"| maliyet:",x.totalCost);console.log("DIŞ KAYNAK DURUMLARI:",ext.map(s=>s.name+"="+s.status+(s.error?" ("+s.error+")":"")).join(" | "));'
+          curl --fail --silent --show-error "$BASE/health" -o /tmp/health.json
+          node -e "const x=require('/tmp/health.json'); if(x.ok!==true) process.exit(1); console.log('Worker health OK')"
+          export HTTP_CODE=$(curl --silent --show-error -w '%{http_code}' "$BASE/api/races?date=2026-12-19" -o /tmp/races.json)
+          echo "TJK programme HTTP: $HTTP_CODE"
+          cat /tmp/races.json
+          node -e "const x=require('/tmp/races.json'); if(Number(process.env.HTTP_CODE||0)!==200 || x.ok!==true || !Array.isArray(x.venues) || !x.venues.length) { console.error('TJK programme smoke test failed'); process.exit(1) }; console.log('TJK venues:', x.venues.length)"

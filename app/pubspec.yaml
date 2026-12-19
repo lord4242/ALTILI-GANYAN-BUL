@@ -1,21 +1,24 @@
 name: altili_ganyan_bul
-description: Altılı Ganyan Bul - bütçe kontrollü kupon hazırlama
-publish_to: 'none'
-version: 0.1.0+1
+description: TJK odakli altili ganyan kupon ve analiz uygulamasi.
+publish_to: "none"
+version: 1.0.0+1
+
 environment:
-  sdk: '>=3.3.0 <4.0.0'
+  sdk: ">=3.3.0 <4.0.0"
+
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
   http: ^1.2.2
-  url_launcher: ^6.3.1
-  shared_preferences: ^2.3.2
+  shared_preferences: ^2.3.3
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+
 flutter:
   uses-material-design: true
   assets:

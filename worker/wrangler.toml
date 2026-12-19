@@ -1,5 +1,0 @@
-name = "altili-ganyan-bul"
-main = "../src/index.ts"
-compatibility_date = "2026-12-01"
-[vars]
-DATA_PROVIDER_CONFIGURED = "false"
