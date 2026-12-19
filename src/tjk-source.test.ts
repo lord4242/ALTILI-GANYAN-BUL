@@ -27,9 +27,10 @@ describe("TJK official daily source discovery", () => {
 
   it("builds date-specific official PDF archive candidates", () => {
     const urls = buildTjkOfficialPdfUrls("2099-12-19", "İstanbul");
-    expect(urls).toHaveLength(2);
+    expect(urls).toHaveLength(3);
     expect(urls[0]).toBe("https://medya-cdn.tjk.org/raporftp/TJKPDF/2099/2099-12-19/PDF/GunlukYarisProgrami/19.12.2026-%C4%B0stanbul-GunlukYarisProgrami-TR.pdf");
-    expect(urls[1]).toContain("/PDFOzet/GunlukYarisProgrami/");
+    expect(urls[1]).toContain("/PDF/GunlukYarisProgrami/");
+    expect(urls[2]).toContain("/PDFOzet/GunlukYarisProgrami/");
   });
 
   it("rejects invalid dates instead of constructing an archive URL", () => {
