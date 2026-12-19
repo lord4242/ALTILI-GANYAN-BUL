@@ -1339,8 +1339,8 @@ function validateTjkPdfResponse(response: Response, bytes: Uint8Array, source: s
   if (!response.ok) {
     throw new Error(source + ": PDF HTTP " + response.status);
   }
-  if (!contentType.includes("application/pdf")) {
-    throw new Error(source + ": PDF olmayan Content-Type (" + (contentType || "missing") + ")");
+  if (contentType && !contentType.includes("application/pdf") && !contentType.includes("application/octet-stream")) {
+    throw new Error(source + ": PDF olmayan Content-Type (" + contentType + ")");
   }
   if (bytes.length < 1024) {
     throw new Error(source + ": PDF çok küçük/boş (" + bytes.length + " byte)");
