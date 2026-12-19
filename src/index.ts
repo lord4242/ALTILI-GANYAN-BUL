@@ -383,7 +383,7 @@ function getTjkEra(date: string): "today" | "past" {
   return target && target >= getIstanbulDateISO() ? "today" : "past";
 }
 
-function extractTjkDailyVenues(date: string, html: string): Venue[] {
+export function extractTjkDailyVenues(date: string, html: string): Venue[] {
   const isoDate = normalizeTjkDateInput(date);
   if (!isoDate || !html || html.length < 50) return [];
   const [year, month, day] = isoDate.split("-");
@@ -422,7 +422,7 @@ const TJK_DOMESTIC_MEETINGS = [
   { id: "9", name: "Kocaeli" }, { id: "10", name: "Antalya" },
 ];
 
-function buildTjkOfficialPdfUrls(date: string, city: string): string[] {
+export function buildTjkOfficialPdfUrls(date: string, city: string): string[] {
   const isoDate = normalizeTjkDateInput(date);
   if (!isoDate) return [];
   const [year, month, day] = isoDate.split("-");
@@ -489,22 +489,16 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   // Official CDN fallback is deliberately domestic-only. A meeting is added
   // only after its exact date/city PDF returns a real PDF signature. Foreign
   // meetings must come from TJK's dynamic tabs; never guess their names.
-  const confirmed: Venue[] = [];
-  for (const meeting of TJK_DOMESTIC_MEETINGS) {
+  const probed = await Promise.all(TJK_DOMESTIC_MEETINGS.map(async meeting => {
     const urls = buildTjkOfficialPdfUrls(isoDate, meeting.name);
-    let foundUrl: string | undefined;
     for (const candidate of urls) {
-      if (await probeOfficialTjkPdf(candidate)) { foundUrl = candidate; break; }
+      if (await probeOfficialTjkPdf(candidate)) {
+        return { id: meeting.id, name: meeting.name, url: candidate, programPdfUrl: candidate } as Venue;
+      }
     }
-    if (foundUrl) {
-      const cityUrl = new URL("https://www.tjk.org/TR/YarisSever/Info/Sehir/GunlukYarisProgrami");
-      cityUrl.searchParams.set("SehirId", meeting.id);
-      cityUrl.searchParams.set("SehirAdi", meeting.name);
-      cityUrl.searchParams.set("QueryParameter_Tarih", dateText);
-      cityUrl.searchParams.set("Era", era);
-      confirmed.push({ id: meeting.id, name: meeting.name, url: foundUrl, programPdfUrl: foundUrl });
-    }
-  }
+    return null;
+  }));
+  const confirmed = probed.filter((venue): venue is Venue => venue !== null);
   if (confirmed.length) return confirmed;
   const code = failures.includes("TJK_HTTP_429") ? "TJK_HTTP_429" : "TJK_OFFICIAL_PROGRAM_UNAVAILABLE";
   throw Object.assign(
