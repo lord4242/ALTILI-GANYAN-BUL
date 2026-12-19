@@ -32,7 +32,6 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
 };
 
-const TJK_DAILY_DATA = "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami";
 
 // Per-isolate short-lived request coalescing. This is a best-effort hot cache,
 // not durable storage: every key includes the official programme URL/date and
@@ -293,7 +292,7 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
   // Keep diagnostics out of public error messages; the API caller receives
   // a stable machine-readable failure instead of HTTP 200 with an empty card.
   if (!races.length && lastHttpStatus >= 400) {
-    throw new Error("TJK program source returned HTTP " + lastHttpStatus + " and no parseable official PDF was found.");
+    throw Object.assign(new Error("TJK program source returned HTTP " + lastHttpStatus + " and no parseable official PDF was found."), { code: "TJK_HTTP_" + lastHttpStatus, httpStatus: lastHttpStatus });
   }
   raceSourceComparisons.set(raceSourceComparisonKey(venue), sourceComparison);
   return normalizeSixliPoolNumbers(races.length ? races : sourceComparison.selectedSource === "pdf" ? pdfRaces : htmlRaces);
