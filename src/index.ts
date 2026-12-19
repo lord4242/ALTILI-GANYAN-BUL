@@ -543,8 +543,8 @@ async function writeTjkProgrammeSnapshot(
   sourceUrl?: string,
 ): Promise<void> {
   if (!env.DB) throw makeCodedError("BLOCKED_NO_D1_BINDING");
-  if (!races.length || races.some((race) => !Array.isArray(race.runners) || !race.runners.length)) {
-    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INCOMPLETE");
+  if (races.length < 6 || races.some((race) => !Array.isArray(race.runners) || !race.runners.length)) {
+    throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INCOMPLETE", "Eksik TJK programı D1'e kaydedilmedi; en az altı doğrulanmış koşu ve her koşuda at verisi gerekli.");
   }
 
   const runnerCount = races.reduce((sum, race) => sum + race.runners.length, 0);
@@ -651,7 +651,7 @@ async function fetchOfficialTjkRacesFallback(date: string, venueId: string): Pro
   if (!discovered) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND", "Seçilen hipodrom TJK'nın bu tarihli resmi programında bulunamadı.");
   const venue = await enrichVenueProgram(discovered);
   const races = await fetchVenueRaces(venue);
-  if (!races.length) throw makeCodedError("TJK_PUBLIC_PROGRAM_UNAVAILABLE", "TJK HTML/PDF kaynağından ayrıştırılabilir koşu verisi alınamadı.");
+  if (races.length < 6) throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INCOMPLETE", "TJK resmi programından altıdan az koşu okundu; eksik program kullanılmadı.");
   if (races.some((race) => !Array.isArray(race.runners) || race.runners.length === 0)) {
     throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "TJK HTML/PDF fallback verisi eksik koşucu içeriyor.");
   }
@@ -685,8 +685,10 @@ async function getTjkRacesFromD1(
     let races: Race[];
     try { races = JSON.parse(row.races_json) as Race[]; }
     catch { throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "D1 kayıtlı TJK programı geçerli JSON değil."); }
-    if (!Array.isArray(races) || !races.length || races.some(race => !Array.isArray(race.runners) || !race.runners.length)) {
-      throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_INVALID", "D1 kayıtlı TJK programı eksik koşucu içeriyor.");
+    if (!Array.isArray(races) || races.length < 6 || races.some(race => !Array.isArray(race.runners) || !race.runners.length)) {
+      // Reject old partial snapshots (for example, a single parsed race) and
+      // refetch the official TJK PDFs rather than showing incomplete data.
+      throw makeCodedError("TJK_PROGRAMME_SNAPSHOT_NOT_FOUND", "D1 kaydı eksik TJK koşu programı içeriyor; kaynak yeniden alınacak.");
     }
     return normalizeSixliPoolNumbers(races);
   };
@@ -1441,10 +1443,10 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
       const parsed = parseTjkPdfLines(await extractTjkPdfLines(bytes));
       if (parsed.length) {
         parsedVariants.push(parsed);
-        // Stop at the first PDF that yields real race cards to stay within the
-        // Workers CPU budget. Current official resmiprogram is first; the
-        // date-matched full archive and compact archive are compatibility fallbacks.
-        break;
+        // Do not stop at the first non-empty parse. TJK's current resmiprogram
+        // can contain only a partial card in some responses; the date-matched
+        // full archive and compact archive may contain additional races/runners.
+        // Merge all verified official variants below and deduplicate by race/horse.
       }
     } catch { /* Try the next official TJK PDF variant. */ }
   }
