@@ -1,4 +1,4 @@
-// Deploy trigger: ensure the sequential TJK fetch fix is deployed.
+// Deploy trigger: ensure the sequential TJK fetch fix and smoke test are deployed.
 import { extractTextItems } from "unpdf";
 import PRIVACY_POLICY_HTML from "./privacy-policy";
 interface D1Statement {
