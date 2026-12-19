@@ -378,78 +378,150 @@ async function getTjkVenues(date: string, _env: Env): Promise<Venue[]> {
   }
 }
 
-async function getTjkVenuesFromOfficialCdn(date: string, dailyProgramHtml?: string): Promise<Venue[]> {
+function getTjkEra(date: string): "today" | "past" {
+  const target = normalizeTjkDateInput(date);
+  return target && target >= getIstanbulDateISO() ? "today" : "past";
+}
+
+function extractTjkDailyVenues(date: string, html: string): Venue[] {
   const isoDate = normalizeTjkDateInput(date);
-  if (!isoDate) throw new Error("INVALID_TJK_DATE: " + date);
-  if (!dailyProgramHtml || dailyProgramHtml.length < 1000) {
-    throw new Error("OFFICIAL_CDN_UNAVAILABLE: no date-matched official daily HTML/JSON payload was supplied to the dynamic venue extractor.");
-  }
+  if (!isoDate || !html || html.length < 50) return [];
   const [year, month, day] = isoDate.split("-");
-  const tjkDate = day + "/" + month + "/" + year;
+  const dateText = day + "/" + month + "/" + year;
+  const era = getTjkEra(isoDate);
   const found = new Map<string, Venue>();
-  const anchorPattern = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-  for (const match of dailyProgramHtml.matchAll(anchorPattern)) {
-    try {
-      const href = match[1].replace(/&amp;/gi, "&");
-      const target = new URL(href, "https://www.tjk.org");
-      const id = target.searchParams.get("SehirId")?.trim();
-      const name = target.searchParams.get("SehirAdi")?.trim() || cleanCell(match[2]).trim();
-      if (!id || !name) continue;
-      target.searchParams.set("Era", "today");
-      target.searchParams.set("QueryParameter_Tarih", tjkDate);
-      found.set(id, { id, name, url: target.toString() });
-    } catch { /* Ignore malformed links in the supplied official payload. */ }
+  // TJK renders meeting tabs inside ul.gunluk-tabs. Do not treat arbitrary
+  // page anchors as race meetings: only accept anchors carrying SehirId.
+  const tabBlocks = [...html.matchAll(/<ul\\b[^>]*class=["'][^"']*gunluk-tabs[^"']*["'][^>]*>([\\s\\S]*?)<\\/ul>/gi)]
+    .map(match => match[1]);
+  const scopes = tabBlocks.length ? tabBlocks : [html];
+  for (const scope of scopes) {
+    for (const li of scope.matchAll(/<li\\b[^>]*>([\\s\\S]*?)<\\/li>/gi)) {
+      const anchor = li[1].match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+      if (!anchor) continue;
+      const href = anchor[1].match(/href=["']([^"']+)["']/i)?.[1]?.replace(/&amp;/gi, "&");
+      if (!href) continue;
+      try {
+        const target = new URL(href, "https://www.tjk.org");
+        const id = target.searchParams.get("SehirId")?.trim();
+        if (!id) continue;
+        const name = (target.searchParams.get("SehirAdi") || cleanCell(anchor[2]))
+          .replace(/\\s*\\([^)]*\\)\\s*$/, "").trim();
+        if (!name) continue;
+        target.searchParams.set("Era", era);
+        target.searchParams.set("QueryParameter_Tarih", dateText);
+        const pdfHref = scope.match(new RegExp("href=[\\"']([^\\"']*"+id+"[^\\"']*\\.pdf[^\\"']*)[\\"']", "i"))?.[1];
+        let programPdfUrl: string | undefined;
+        if (pdfHref) {
+          try { programPdfUrl = new URL(pdfHref.replace(/&amp;/gi,"&"), "https://www.tjk.org").toString(); } catch {}
+        }
+        found.set(id, { id, name, url: target.toString(), programPdfUrl });
+      } catch { /* Ignore malformed tab entries. */ }
+    }
   }
-  if (!found.size) throw new Error("OFFICIAL_CDN_NO_VENUES: date-matched official payload contained no valid SehirId/SehirAdi links.");
   return [...found.values()];
 }
 
-async function getTjkVenuesUncached(_date: string): Promise<Venue[]> {
-  const [year, month, day] = _date.split("-");
-  const tjkDate = day + "/" + month + "/" + year;
+const TJK_DOMESTIC_MEETINGS = [
+  { id: "1", name: "Adana" }, { id: "2", name: "İzmir" },
+  { id: "3", name: "İstanbul" }, { id: "4", name: "Bursa" },
+  { id: "5", name: "Ankara" }, { id: "6", name: "Şanlıurfa" },
+  { id: "7", name: "Elazığ" }, { id: "8", name: "Diyarbakır" },
+  { id: "9", name: "Kocaeli" }, { id: "10", name: "Antalya" },
+];
+
+function buildTjkOfficialPdfUrls(date: string, city: string): string[] {
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) return [];
+  const [year, month, day] = isoDate.split("-");
+  const datePath = day + "." + month + "." + year;
+  const cityPath = encodeURIComponent(city);
+  const root = "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + isoDate + "/";
+  return [
+    root + "PDF/GunlukYarisProgrami/" + datePath + "-" + cityPath + "-GunlukYarisProgrami-TR.pdf",
+    root + "PDFOzet/GunlukYarisProgrami/" + datePath + "-" + cityPath + "-GunlukYarisProgrami-TR.pdf",
+  ];
+}
+
+async function probeOfficialTjkPdf(url: string): Promise<boolean> {
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: "application/pdf", Range: "bytes=0-1023", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
+      signal: AbortSignal.timeout(9000),
+    });
+    if (!response.ok) return false;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    const header = new TextDecoder("latin1").decode(bytes.slice(0, 1024));
+    return /%PDF-[0-9.]+/.test(header) &&
+      (!response.headers.get("content-type") || /pdf|octet-stream/i.test(response.headers.get("content-type") || ""));
+  } catch { return false; }
+}
+
+async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
+  const isoDate = normalizeTjkDateInput(date);
+  if (!isoDate) throw new Error("Invalid TJK programme date.");
+  const [year, month, day] = isoDate.split("-");
+  const dateText = day + "/" + month + "/" + year;
+  const era = getTjkEra(isoDate);
   const headers = {
     Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
     "Accept-Language": "tr-TR,tr;q=0.9,en;q=0.7",
-    Referer: "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
+    Referer: "https://www.tjk.org/TR/YarisSever/Info/Page/GunlukYarisProgrami?QueryParameter_Tarih=" + encodeURIComponent(dateText) + "&Era=" + era,
   };
-  // The public daily-program page is the normal browser entry point. The
-  // Data route is only a fallback because TJK may rate-limit that XHR route
-  // independently (HTTP 429) while leaving the public page available.
-  const endpoints = [
-    "https://www.tjk.org/TR/YarisSever/Info/page/GunlukYarisProgrami",
-    "https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami",
-  ];
+  const dataUrl = new URL("https://www.tjk.org/TR/YarisSever/Info/Data/GunlukYarisProgrami");
+  dataUrl.searchParams.set("QueryParameter_Tarih", dateText);
+  dataUrl.searchParams.set("Era", era);
+  const pageUrl = new URL("https://www.tjk.org/TR/YarisSever/Info/Page/GunlukYarisProgrami");
+  pageUrl.searchParams.set("QueryParameter_Tarih", dateText);
+  pageUrl.searchParams.set("Era", era);
   const failures: string[] = [];
-  for (const endpoint of endpoints) {
-    const url = new URL(endpoint);
-    url.searchParams.set("QueryParameter_Tarih", tjkDate);
+  // The Data endpoint populates the tab list in TJK's own page. The page
+  // endpoint is a single fallback; 429 is recorded and never treated as empty data.
+  for (const endpoint of [dataUrl.toString(), pageUrl.toString()]) {
     try {
-      const response = await fetch(url.toString(), {
-        headers,
-        signal: AbortSignal.timeout(12000),
-      });
+      const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(12000) });
       if (!response.ok) {
-        failures.push(endpoint.includes("/Data/") ? "data:" + response.status : "page:" + response.status);
+        failures.push((response.status === 429 ? "TJK_HTTP_429" : "HTTP_" + response.status));
         continue;
       }
       const body = await response.text();
-      const venues = getTjkVenuesFromOfficialCdn(_date, body);
+      const venues = extractTjkDailyVenues(isoDate, body);
       if (venues.length) return venues;
-      failures.push(endpoint.includes("/Data/") ? "data:no-venues" : "page:no-venues");
+      failures.push("TJK_DAILY_TABS_NOT_FOUND");
     } catch (error) {
-      failures.push((endpoint.includes("/Data/") ? "data:" : "page:") +
-        (error instanceof Error ? error.message.slice(0, 120) : String(error).slice(0, 120)));
+      failures.push(error instanceof Error ? error.name : "FETCH_FAILED");
     }
   }
-  const lastStatus = failures.some(value => value.endsWith("429")) ? 429 :
-    Number(failures.find(value => /:(\d{3})$/.test(value))?.match(/:(\d{3})$/)?.[1] || 0);
+
+  // Official CDN fallback is deliberately domestic-only. A meeting is added
+  // only after its exact date/city PDF returns a real PDF signature. Foreign
+  // meetings must come from TJK's dynamic tabs; never guess their names.
+  const confirmed: Venue[] = [];
+  for (const meeting of TJK_DOMESTIC_MEETINGS) {
+    const urls = buildTjkOfficialPdfUrls(isoDate, meeting.name);
+    let foundUrl: string | undefined;
+    for (const candidate of urls) {
+      if (await probeOfficialTjkPdf(candidate)) { foundUrl = candidate; break; }
+    }
+    if (foundUrl) {
+      const cityUrl = new URL("https://www.tjk.org/TR/YarisSever/Info/Sehir/GunlukYarisProgrami");
+      cityUrl.searchParams.set("SehirId", meeting.id);
+      cityUrl.searchParams.set("SehirAdi", meeting.name);
+      cityUrl.searchParams.set("QueryParameter_Tarih", dateText);
+      cityUrl.searchParams.set("Era", era);
+      confirmed.push({ id: meeting.id, name: meeting.name, url: foundUrl, programPdfUrl: foundUrl });
+    }
+  }
+  if (confirmed.length) return confirmed;
+  const code = failures.includes("TJK_HTTP_429") ? "TJK_HTTP_429" : "TJK_OFFICIAL_PROGRAM_UNAVAILABLE";
   throw Object.assign(
-    new Error("TJK resmi günlük program sayfası ve veri servisi kullanılamadı: " + failures.join(" | ")),
-    { code: lastStatus ? "TJK_HTTP_" + lastStatus : "TJK_OFFICIAL_PROGRAM_UNAVAILABLE", httpStatus: lastStatus || undefined },
+    new Error("TJK günlük yarış merkezleri alınamadı. Resmî sekmeler okunamadı ve CDN'de doğrulanmış program PDF'i bulunamadı. " + failures.join(" | ")),
+    { code, httpStatus: code === "TJK_HTTP_429" ? 429 : undefined },
   );
 }
 
+type Runner =
 type Runner = {
   number: number; name: string; jockey: string | null; weight: string | null;
   draw: string | null; recentForm: string | null; handicap: number | null;
@@ -1149,14 +1221,14 @@ async function getAiPicks(env: Env, date: string, venue: string, races: Race[], 
     "TJK resmi programı atların ve koşu numaralarının tek doğruluk kaynağıdır; sadece listelenen at numaralarını seç.",
     "Türkiye'deki yarış merkezleri sabit bir il listesiyle sınırlandırılmaz; o gün TJK'nin yayımladığı bütün merkez ve koşuları ayrı ayrı değerlendir.",
     "Yabancı yarışlarda TEK veri kaynağın TJK resmi günlük programıdır. Harici tahmin sitesi veya başka veri kaynağı KULLANMA. TJK'da bulunmayan veriyi uydurma; eksik alanı bilinmiyor olarak bırak.",
-    "Yerli yarışlarda TJK resmi programı ile Puanlı Bülten, Beygir, Hipodrom, Altılı Ganyan, Bilyoner, TJK Bülten ve GanyanTime kaynaklarını karşılaştır. TJK at/koşu kimliğinin tek doğruluk kaynağıdır; erişilemeyen siteleri okunmuş gibi gösterme.",
+    "Yerli ve yabancı tüm yarışlarda tek veri kaynağın TJK resmi günlük programıdır. Başka yarış sitesi, bülten veya harici veri kaynağı kullanma.",
     "Yerli kaynaklarda ortak favorileri, ayrışan seçimleri, banker önerilerini ve sürprizleri ayır. Aynı içeriğin kopyalanması bağımsız teyit değildir.",
     "Kupon risk stratejisi: safe güçlü favori/veri güveni; balanced favori-sürpriz dengesi; surprise gerekçeli yüksek oranlı alternatiflere daha fazla ağırlık. Sırf farklı olsun diye zayıf at seçme.",
     "Favori dışında sürpriz adaylarını da araştır: form, sınıf, pist/mesafe uyumu, kilo, kulvar ve doğrulanmış jokey/at performansını tart. Sürpriz seçimi gerekçeli olsun; sırf farklı olsun diye zayıf at ekleme.",
-    "Dış kaynak yorumlarını yalnızca tarih, yarış merkezi/ülke ve at eşleşmesi doğrulanıyorsa kullan; aynı görüşü birden çok sitede görmek bağımsız kanıt değildir.",
+    "TJK programında bulunmayan at, jokey, oran, form veya koşu bilgisini uydurma; eksik alanı bilinmiyor olarak bırak.",
     analysisMode === "all" ? "Programdaki HER koşuyu ayrı ayrı analiz et. Her koşu için 1-3 at öner; favori ve sürpriz adaylarını gerekçelendir, güven düzeyini belirt. Altılıyla sınırlama; altılı dışında kalan koşuları da mutlaka dahil et. Sadece bu TJK programında listelenen koşu numaralarını döndür." : "Altılı altı ayağın her biri için 1-6 at seç. Bir ayakta tek bir at açık biçimde öne çıkıyorsa ve TJK verileri bunu güçlü şekilde destekliyorsa yalnızca o atı seç; sırf kuponu büyütmek için yanına at ekleme. Böyle bir tek at seçimini banker:true olarak işaretle. Tek atı ancak belirgin üstünlük ve yeterli veri varsa kullan; emin değilsen birden fazla at seç. Her ayak için favori/sürpriz dengesini ve veri güvenini gerekçede belirt. Veri yetersizse bunu açıkça yaz.",
     'Yalnızca JSON: {"picks":[{"raceNumber":1,"horseNumbers":[1],"banker":true,"reason":"kısa gerekçe"}]}. Banker yalnızca gerçekten güçlü tek at varsa true olsun.',
-    JSON.stringify({ date, venue, riskScenario: scenario, officialTjkRaces: raceData, externalResearch: researchContext })
+    JSON.stringify({ date, venue, riskScenario: scenario, officialTjkRaces: raceData, externalResearch: "" })
   ].join("\n\n");
   const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent?key=" + encodeURIComponent(env.GEMINI_API_KEY);
   const payload = JSON.stringify({
@@ -1472,40 +1544,37 @@ async function fetchAndParseTjkPdf(venue: Venue): Promise<Race[]> {
   return [...merged.values()].sort((a, b) => a.number - b.number);
 }
 async function enrichVenueProgram(venue: Venue): Promise<Venue> {
-  // Prefer a PDF linked by the selected TJK city page.
   if (venue.programPdfUrl) return venue;
   try {
     const response = await fetch(venue.url, {
-      headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)" },
-      signal: AbortSignal.timeout(8000),
+      headers: {
+        Accept: "text/html,application/xhtml+xml,application/pdf;q=0.9,*/*;q=0.8",
+        "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
+        Referer: "https://www.tjk.org/",
+      },
+      signal: AbortSignal.timeout(9000),
     });
-    if (response.ok) {
+    if (response.ok && !/pdf/i.test(response.headers.get("content-type") || "")) {
       const html = await response.text();
-      const hrefs = [...html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi)].map(m =>
-        m[1].replace(/&amp;/gi, "&").replace(/&#x2f;|&#47;/gi, "/"));
-      const pdfCandidates = hrefs.map(href => {
-        try { return new URL(href, venue.url).toString(); } catch { return ""; }
-      }).filter(value => value && /\.pdf(?:[?#]|$)/i.test(value));
-      const pdf = pdfCandidates.find(value => /GunlukYarisProgrami|YarisProgrami/i.test(value)) ||
-        pdfCandidates[0];
+      const hrefs = [...html.matchAll(/\\bhref\\s*=\\s*["']([^"']+)["']/gi)].map(m => m[1].replace(/&amp;/gi, "&"));
+      const pdf = hrefs.map(href => { try { return new URL(href, venue.url).toString(); } catch { return ""; } })
+        .find(value => value && /\\.pdf(?:[?#]|$)/i.test(value) && /GunlukYarisProgrami|YarisProgrami/i.test(value));
       if (pdf) return { ...venue, programPdfUrl: pdf };
     }
-  } catch { /* Continue to the verified official CDN archive. */ }
+  } catch { /* The official CDN is the next source. */ }
 
-  // The city page often omits its PDF anchor even though TJK publishes the
-  // same day's official programme in the resmiprogram archive. Probe that
-  // archive for this exact venue before declaring the PDF unavailable.
-  const dateMatch = venue.url.match(/[?&]QueryParameter_Tarih=(\d{2}\/\d{2}\/\d{4})/i);
-  if (dateMatch) {
-    try {
-      const archived = await getTjkVenuesFromOfficialCdn(dateMatch[1]);
-      const match = archived.find(item =>
-        item.name.localeCompare(venue.name, "tr", { sensitivity: "base" }) === 0);
-      if (match?.programPdfUrl) return { ...venue, programPdfUrl: match.programPdfUrl };
-    } catch { /* Preserve the original venue; HTML parsing can still succeed. */ }
+  if (isDomesticVenue(venue.name)) {
+    const dateMatch = venue.url.match(/[?&]QueryParameter_Tarih=(\\d{2}\\/\\d{2}\\/\\d{4})/i);
+    const isoDate = dateMatch ? normalizeTjkDateInput(dateMatch[1]) : null;
+    if (isoDate) {
+      for (const candidate of buildTjkOfficialPdfUrls(isoDate, venue.name)) {
+        if (await probeOfficialTjkPdf(candidate)) return { ...venue, programPdfUrl: candidate, url: candidate };
+      }
+    }
   }
   return venue;
 }
+export default {
 export default {
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const date = getIstanbulDateISO();
@@ -1765,7 +1834,7 @@ export default {
         if (!races.length) return json({ ok: false, error: "RACE_DATA_UNAVAILABLE", message: "TJK programından analiz edilebilir koşu verisi alınamadı." }, 503);
         const scenario = normalizeScenario(body.scenario);
         const domestic = isDomesticVenue(venue.name);
-        const research = domestic ? await fetchResearchSources(isoDate, venue.name, races) : { results: [] as ResearchResult[], context: "" };
+        const research = { results: [] as ResearchResult[], context: "" };
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
         try {
@@ -2000,7 +2069,7 @@ export default {
         return json({
           ok: true, generated: true, method: fallbackLegCount === 0 ? "ai_with_validated_tjk_data" : aiLegCount > 0 ? "gemini_plus_score_fallback" : "transparent_form_agf_handicap_odds_score",
           aiUsed: aiLegCount > 0, aiLegCount, fallbackLegCount, aiError,
-          disclaimer: !domestic ? "Yabancı yarış: yalnızca TJK resmi programı kullanıldı; harici tahmin sitesi çağrılmadı. Tahmin garantisi değildir." : research.results.some(r => r.status === "read") ? "Yerli yarış: TJK ve doğrulanabilen altı harici tahmin sitesi karşılaştırıldı. Tahmin garantisi değildir." : "Yerli yarış: TJK ve Gemini kullanıldı; altı harici sitenin hiçbiri eşleşen içerik sunamadı. Tahmin garantisi değildir.",
+          disclaimer: "Yerli ve yabancı yarışlarda tek veri kaynağı TJK resmi programıdır. Tahmin garantisi değildir.",
           source: research.results.some(r => r.status === "read") ? "TJK + doğrulanmış açık kaynaklar" : "TJK + Gemini",
           sourceCount: research.results.filter(r => r.status === "read").length + 1, sources: [{id:"tjk",name:"TJK",status:"read",role:"official_program"}, ...research.results],
           date: isoDate, venue: venue.name, sixliNumber: selectedSixliNumber,
