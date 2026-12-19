@@ -11,7 +11,7 @@ The APK is uploaded as the `altili-ganyan-bul-apk` workflow artifact. The workfl
 ## Race-data and analysis rules
 
 - TJK remains the primary and authoritative race-card source.
-- The six configured comparison sources remain reference-only inputs and must match the race date, venue, and relevant runners before their information can be considered.
+- TJK is the only race-program and runner-data source. No secondary race-data feed is queried or used.
 - Unavailable, stale, or mismatched source pages must be excluded; no login, paywall, CAPTCHA, or access restriction is bypassed.
 - Horse numbers and race-card facts must be validated against TJK. Gemini must not invent missing race facts, odds, AGF, form, or other values.
 - A six-leg coupon is allowed only when the official sixli start and all six legs are verified. Missing or incomplete race data must stop coupon generation.
@@ -19,4 +19,4 @@ The APK is uploaded as the `altili-ganyan-bul-apk` workflow artifact. The workfl
 
 ## Runtime note
 
-This workflow change removes Cloudflare/Wrangler/D1 from GitHub Actions build and test jobs. It does not by itself migrate the current app's runtime API calls away from the existing Worker. Do not treat a successful APK build as proof that live TJK, comparison-source, Gemini, or coupon requests work without that runtime service.
+This workflow change removes Cloudflare/Wrangler/D1 from GitHub Actions build and test jobs. It does not by itself migrate the current app's runtime API calls away from the existing Worker. Do not treat a successful APK build as proof that live TJK, Gemini, or coupon requests work without that runtime service.
