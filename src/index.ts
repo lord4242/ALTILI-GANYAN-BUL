@@ -424,7 +424,11 @@ export function buildTjkOfficialPdfUrls(date: string, city: string): string[] {
   const datePath = day + "." + month + "." + year;
   const cityPath = encodeURIComponent(city);
   const root = "https://medya-cdn.tjk.org/raporftp/TJKPDF/" + year + "/" + isoDate + "/";
+  const compactDate = year + month + day;
+  const officialCurrentPdf = "https://medya-cdn.tjk.org/resmiprogram/" + year + "/" +
+    compactDate + "-resmi-program-" + cityPath + ".pdf";
   return [
+    officialCurrentPdf,
     root + "PDF/GunlukYarisProgrami/" + datePath + "-" + cityPath + "-GunlukYarisProgrami-TR.pdf",
     root + "PDFOzet/GunlukYarisProgrami/" + datePath + "-" + cityPath + "-GunlukYarisProgrami-TR.pdf",
   ];
