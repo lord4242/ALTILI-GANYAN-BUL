@@ -35,6 +35,7 @@ jobs:
         run: npm install --no-save --no-package-lock wrangler@latest
       - name: Verify Cloudflare token account access
         run: npx wrangler whoami
+          echo "Cloudflare identity verified; continuing with D1 setup."
       - name: Find or create D1 database and bind Worker
         run: |
           set -euo pipefail
