@@ -40,15 +40,6 @@ List<Map<String, dynamic>> _validPicks() => List.generate(
       },
     );
 
-List<Map<String, dynamic>> _verifiedResearch() => [
-      {
-        'id': 'fixture-source',
-        'name': 'Fixture source',
-        'status': 'verified',
-        'excerpt': '18.12.2026 Antalya At A At B',
-      },
-    ];
-
 void main() {
   group('Cloudflare Worker TJK transport', () {
     test('reads the official venue list through the existing Worker', () async {
