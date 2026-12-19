@@ -249,7 +249,7 @@ async function fetchVenueRacesUncached(venue: Venue): Promise<Race[]> {
       lastHttpStatus = response.status;
       if (!response.ok) continue;
       const contentType = response.headers.get("content-type") || "";
-      if (/application\/pdf/i.test(contentType)) {
+      if (/application\/(?:pdf|octet-stream)/i.test(contentType)) {
         const bytes = new Uint8Array(await response.arrayBuffer());
         try {
           validateTjkPdfResponse(response, bytes, venue.url);
