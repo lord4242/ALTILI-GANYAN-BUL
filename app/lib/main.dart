@@ -85,7 +85,6 @@ class CouponPage extends StatefulWidget {
 class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
   final DirectRaceApi _directApi = DirectRaceApi();
   bool providerConfigured = false;
-  bool _sourcesExpanded = false;
   bool serverReachable = false;
   bool checkingProvider = true;
   String providerMessage = 'Sunucu kontrol ediliyor';
@@ -504,117 +503,6 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _sourceStatusCard() {
-    final bool tjkAvailable = venues.isNotEmpty || programRaces.isNotEmpty;
-    final String tjkStatus = loadingVenues || loadingRaces
-        ? 'Yükleniyor'
-        : tjkAvailable
-            ? 'Program verisi alındı'
-            : 'TJK program verisi bekleniyor';
-    Widget sourceRow(String name, String status, {bool primary = false}) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            Expanded(
-              flex: 6,
-              child: Text(
-                name,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: primary ? goldBright : Colors.white,
-                  fontSize: 12,
-                  fontWeight: primary ? FontWeight.w900 : FontWeight.w600,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              flex: 4,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  status,
-                  textAlign: TextAlign.end,
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white60, fontSize: 10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: panel,
-        borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: borderCol),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          InkWell(
-            onTap: () => setState(() => _sourcesExpanded = !_sourcesExpanded),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      const Expanded(
-                        child: Text(
-                          'VERİ KAYNAKLARI',
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: gold,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w900,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Icon(
-                        _sourcesExpanded ? Icons.expand_less : Icons.expand_more,
-                        color: gold,
-                        size: 20,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  const Text(
-                    'Tek kaynak: TJK',
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.start,
-                    style: TextStyle(color: Colors.white60, fontSize: 10),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_sourcesExpanded) ...<Widget>[
-            const SizedBox(height: 5),
-            sourceRow('TJK · Tek resmi program kaynağı', tjkStatus, primary: true),
-          ],
-        ],
-      ),
-    );
-  }
-
   Widget _programRacesCard() {
     if (programRaces.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -864,7 +752,6 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
               const SizedBox(height: 8),
               _raceSelector(),
               const SizedBox(height: 8),
-              _sourceStatusCard(),
               const SizedBox(height: 8),
               if (loadingRaces || (programRaces.isEmpty && racesMessage.isNotEmpty)) ...<Widget>[
                 _raceStatusCard(),
