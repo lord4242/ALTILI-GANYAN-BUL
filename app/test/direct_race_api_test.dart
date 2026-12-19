@@ -59,33 +59,57 @@ List<Map<String, dynamic>> _unavailableSecondaryResearch() => [
     ];
 
 void main() {
-  group('Direct TJK transport', () {
-    test('reads date-matched venue links directly from TJK', () async {
+  group('Cloudflare Worker TJK transport', () {
+    test('reads the official venue list through the existing Worker', () async {
       Uri? requested;
       final api = DirectRaceApi(client: MockClient((request) async {
         requested = request.url;
-        return http.Response('''
-          <a href="/TR/YarisSever/Info/GunlukYarisProgrami?SehirId=7&amp;SehirAdi=Antalya">Antalya</a>
-        ''', 200);
+        return http.Response(jsonEncode({
+          'ok': true,
+          'source': 'TJK',
+          'venues': [
+            {'id': '7', 'name': 'Antalya', 'url': 'https://www.tjk.org/program?SehirId=7'}
+          ],
+        }), 200, headers: {'content-type': 'application/json'});
       }));
       addTearDown(api.close);
       final venues = await api.fetchVenues('2026-12-18');
-      expect(requested!.host, 'www.tjk.org');
-      expect(requested!.path, '/TR/YarisSever/Info/Data/GunlukYarisProgrami');
-      expect(requested!.queryParameters['QueryParameter_Tarih'], '18/12/2026');
+      expect(requested!.host, 'altili-ganyan-bul.iselbisecim.workers.dev');
+      expect(requested!.path, '/api/races');
+      expect(requested!.queryParameters['date'], '2026-12-18');
       expect(venues.single['id'], '7');
       expect(venues.single['name'], 'Antalya');
-      expect(venues.single['url'], contains('SehirId=7'));
     });
 
-    test('fails closed when official TJK venue data cannot be parsed', () async {
+    test('loads complete sixli race cards through the Worker', () async {
+      final races = _races().map((race) => {
+        ...race,
+        'title': 'Koşu ${race['number']}',
+      }).toList();
+      final api = DirectRaceApi(client: MockClient((request) async {
+        expect(request.url.queryParameters['venueId'], '7');
+        return http.Response(jsonEncode({
+          'ok': true,
+          'source': 'TJK',
+          'races': races,
+          'runnerCount': 12,
+          'sixliPools': [{'sixliNumber': 1, 'races': races}],
+        }), 200, headers: {'content-type': 'application/json'});
+      }));
+      addTearDown(api.close);
+      final result = await api.fetchMeeting('2026-12-18', {'id': '7'});
+      expect(result['source'], 'TJK');
+      expect(result['runnerCount'], 12);
+      expect((result['sixliPools'] as List), hasLength(1));
+    });
+
+    test('fails closed when Worker returns no official venues', () async {
       final api = DirectRaceApi(client: MockClient((request) async =>
-        http.Response.bytes(utf8.encode('<html><body>Bakım çalışması</body></html>'), 200, headers: {'content-type': 'text/html; charset=utf-8'})));
+        http.Response(jsonEncode({'ok': true, 'source': 'TJK', 'venues': []}), 200)));
       addTearDown(api.close);
       await expectLater(api.fetchVenues('2026-12-18'), throwsA(isA<Exception>()));
     });
   });
-
 
   group('Direct two-source fetch status', () {
     test('marks TJK HTTP 403 as blocked instead of parsing it', () async {
@@ -98,7 +122,7 @@ void main() {
         throwsA(isA<Exception>().having(
           (error) => error.toString(),
           'message',
-          contains('TJK_SOURCE_BLOCKED'),
+          contains('TJK_WORKER_UNAVAILABLE'),
         )),
       );
     });
