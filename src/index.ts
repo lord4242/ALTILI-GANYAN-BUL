@@ -390,14 +390,12 @@ function extractTjkDailyVenues(date: string, html: string): Venue[] {
   const dateText = day + "/" + month + "/" + year;
   const era = getTjkEra(isoDate);
   const found = new Map<string, Venue>();
-  // TJK renders meeting tabs inside ul.gunluk-tabs. Do not treat arbitrary
-  // page anchors as race meetings: only accept anchors carrying SehirId.
-  const tabBlocks = [...html.matchAll(/<ul\\b[^>]*class=["'][^"']*gunluk-tabs[^"']*["'][^>]*>([\\s\\S]*?)<\\/ul>/gi)]
+  const tabBlocks = [...html.matchAll(/<ul\b[^>]*class=["'][^"']*gunluk-tabs[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi)]
     .map(match => match[1]);
   const scopes = tabBlocks.length ? tabBlocks : [html];
   for (const scope of scopes) {
-    for (const li of scope.matchAll(/<li\\b[^>]*>([\\s\\S]*?)<\\/li>/gi)) {
-      const anchor = li[1].match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+    for (const li of scope.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/gi)) {
+      const anchor = li[1].match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
       if (!anchor) continue;
       const href = anchor[1].match(/href=["']([^"']+)["']/i)?.[1]?.replace(/&amp;/gi, "&");
       if (!href) continue;
@@ -406,22 +404,16 @@ function extractTjkDailyVenues(date: string, html: string): Venue[] {
         const id = target.searchParams.get("SehirId")?.trim();
         if (!id) continue;
         const name = (target.searchParams.get("SehirAdi") || cleanCell(anchor[2]))
-          .replace(/\\s*\\([^)]*\\)\\s*$/, "").trim();
+          .replace(/\s*\([^)]*\)\s*$/, "").trim();
         if (!name) continue;
         target.searchParams.set("Era", era);
         target.searchParams.set("QueryParameter_Tarih", dateText);
-        const pdfHref = scope.match(new RegExp("href=[\\"']([^\\"']*"+id+"[^\\"']*\\.pdf[^\\"']*)[\\"']", "i"))?.[1];
-        let programPdfUrl: string | undefined;
-        if (pdfHref) {
-          try { programPdfUrl = new URL(pdfHref.replace(/&amp;/gi,"&"), "https://www.tjk.org").toString(); } catch {}
-        }
-        found.set(id, { id, name, url: target.toString(), programPdfUrl });
+        found.set(id, { id, name, url: target.toString() });
       } catch { /* Ignore malformed tab entries. */ }
     }
   }
   return [...found.values()];
 }
-
 const TJK_DOMESTIC_MEETINGS = [
   { id: "1", name: "Adana" }, { id: "2", name: "İzmir" },
   { id: "3", name: "İstanbul" }, { id: "4", name: "Bursa" },
@@ -521,7 +513,6 @@ async function getTjkVenuesUncached(date: string): Promise<Venue[]> {
   );
 }
 
-type Runner =
 type Runner = {
   number: number; name: string; jockey: string | null; weight: string | null;
   draw: string | null; recentForm: string | null; handicap: number | null;
