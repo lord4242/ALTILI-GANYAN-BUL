@@ -8,5 +8,13 @@
     "crons": [
       "15 3 * * *"
     ]
-  }
-}
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "altili-ganyan-db",
+      "database_id": "7a6bbfff-1a54-4d9c-95d7-639590b4366f",
+      "migrations_dir": "worker/migrations"
+    }
+  ]
+}\n
