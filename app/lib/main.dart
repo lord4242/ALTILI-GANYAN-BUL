@@ -401,7 +401,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
     ++_raceRequestId;
     _lastProgramRefreshAt = DateTime.now();
     final requestedDate = _isoDate(raceDate);
-    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'TJK resmi programı doğrudan alınıyor'; });
+    if (mounted) setState(() { loadingVenues = true; loadingRaces = false; venuesMessage = 'TJK resmi programı alınıyor'; });
     try {
       final rows = await _directApi.fetchVenues(requestedDate);
       if (!mounted || requestId != _venueRequestId || requestedDate != _isoDate(raceDate)) return;
@@ -510,7 +510,7 @@ class _CouponPageState extends State<CouponPage> with WidgetsBindingObserver {
         ? 'Yükleniyor'
         : tjkAvailable
             ? 'Program verisi alındı'
-            : 'Doğrudan TJK bağlantısı bekleniyor';
+            : 'TJK program verisi bekleniyor';
     Widget sourceRow(String name, String status, {bool primary = false}) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 5),
