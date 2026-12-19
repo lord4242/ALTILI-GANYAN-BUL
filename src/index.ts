@@ -1104,97 +1104,6 @@ function buildFallbackPick(race: Race): AiPick | null {
 }
 
 type AiPick = { raceNumber: number; horseNumbers: number[]; reason: string; banker?: boolean };
-type ResearchSource = { id: string; name: string; url: string; role: string };
-type ResearchResult = { id: string; name: string; status: "read" | "unavailable" | "stale_or_unmatched"; excerpt?: string; error?: string };
-const RESEARCH_SOURCES: ResearchSource[] = [
-  { id: "fanatik_hipodrom", name: "Fanatik Hipodrom", url: "https://www.fanatik.com.tr/at-yarisi", role: "yarış haberleri ve uzman yorumları" },
-  { id: "puanli_altili_bulten", name: "Puanlı Altılı Bülten", url: "https://bayganyan.com/puanli-bulten", role: "puanlı bülten ve altılı değerlendirmesi" },
-  { id: "ebayi", name: "eBayi", url: "https://ebayi.org/", role: "resmî yarış programı ve bülten" },
-  { id: "istinye_ganyan", name: "İstinye Ganyan", url: "https://istinyeganyan.com/ganyan/tahminler/", role: "günlük koşu yorumları ve altılı tahminleri" },
-  { id: "altili_ganyan", name: "Altılı Ganyan", url: "https://www.altiliganyan.com/", role: "editör yorumu ve hazır kupon" },
-  { id: "hipodrom_hazir_kuponlar", name: "Hipodrom Hazır Kuponlar", url: "https://www.hipodrom.com/", role: "uzman kuponları ve yarış analizleri" },
-];
-function htmlToResearchText(html: string): string {
-  return html.replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
-    .replace(/<noscript\b[\s\S]*?<\/noscript>/gi, " ")
-    .replace(/<[^>]+>/g, " ").replace(/&nbsp;|&#160;/gi, " ")
-    .replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/\s+/g, " ").trim();
-}
-async function fetchResearchSources(date: string, venue: string, races: Race[]): Promise<{ results: ResearchResult[]; context: string }> {
-  const [year, month, day] = date.split("-");
-  const dateText = day + "." + month + "." + year;
-  const venueCore = venue.replace(/\s+(?:ABD|İngiltere|Birleşik Krallık|Avustralya|Güney Afrika|Fransa|Almanya|İrlanda)$/i, "").trim();
-  const normalizedVenue = venueCore.toLocaleLowerCase("tr-TR");
-  const horseNames = [...new Set(races.flatMap(r => r.runners.map(h => h.name))
-    .filter(name => name.length >= 4))];
-  const results = await Promise.all(RESEARCH_SOURCES.map(async source => {
-    try {
-      const base = new URL(source.url);
-      const headers = {
-        Accept: "text/html,application/xhtml+xml",
-        "User-Agent": "Mozilla/5.0 (compatible; AltiliGanyanBul/1.0)",
-        "Accept-Language": "tr-TR,tr;q=0.9",
-      };
-      const fetchPage = async (url: string) => {
-        const response = await fetch(url, { headers, redirect: "follow", signal: AbortSignal.timeout(7000) });
-        if (!response.ok) return "";
-        return await response.text();
-      };
-      const homeHtml = await fetchPage(base.toString());
-      if (!homeHtml) return { id: source.id, name: source.name, status: "unavailable" as const, error: "Ana sayfa erişilemedi" };
-      const candidates = [...homeHtml.matchAll(/href\s*=\s*["']([^"'#]+)["']/gi)]
-        .map(m => { try { return new URL(m[1], base).toString(); } catch { return ""; } })
-        .filter(url => {
-          if (!url) return false;
-          try {
-            const u = new URL(url);
-            return u.hostname === base.hostname &&
-              /bulten|program|tahmin|kupon|yar[iı]s|race|gunluk|g[uü]n[uü]n/i.test(u.pathname + u.search);
-          } catch { return false; }
-        });
-      const pages = [...new Set([base.toString(), ...candidates])].slice(0, 4);
-      const pageHtml = await Promise.all(pages.slice(1).map(fetchPage));
-      // Evidence must coexist on ONE page. Combining a home page date,
-      // another venue page and unrelated horse names can create a false match.
-      const pageTexts = [homeHtml, ...pageHtml].map(htmlToResearchText)
-        .filter(text => text.length >= 120);
-      if (!pageTexts.length) return { id: source.id, name: source.name, status: "unavailable" as const, error: "Okunabilir içerik bulunamadı" };
-      const monthName = ["ocak","şubat","mart","nisan","mayıs","haziran","temmuz","ağustos","eylül","ekim","kasım","aralık"][Number(month)-1];
-      const evidence = pageTexts.map(text => {
-        const normalized = text.toLocaleLowerCase("tr-TR");
-        const hasDate = text.includes(dateText) || text.includes(date) ||
-          normalized.includes(day + " " + monthName + " " + year);
-        const hasVenue = normalized.includes(normalizedVenue);
-        const matchedHorses = horseNames.filter(name => normalized.includes(name.toLocaleLowerCase("tr-TR")));
-        return { text, normalized, hasDate, hasVenue, matchedHorses };
-      }).filter(item => item.hasDate && item.hasVenue && item.matchedHorses.length >= 2)
-        .sort((a, b) => b.matchedHorses.length - a.matchedHorses.length);
-      const best = evidence[0];
-      const verifiedMatch = Boolean(best);
-      let excerpt = "";
-      if (best) {
-        const positions = best.matchedHorses.slice(0, 3)
-          .map(name => best.normalized.indexOf(name.toLocaleLowerCase("tr-TR")));
-        const start = Math.max(0, Math.min(...positions) - 1200);
-        excerpt = best.text.slice(start, start + 8000);
-      }
-      return {
-        id: source.id, name: source.name,
-        status: verifiedMatch ? "read" as const : "stale_or_unmatched" as const,
-        excerpt: excerpt || undefined,
-        error: verifiedMatch ? undefined : "Tek bir sayfada aynı tarih, hipodrom ve en az iki TJK at adı birlikte doğrulanamadı.",
-      };
-    } catch (error) {
-      return { id: source.id, name: source.name, status: "unavailable" as const,
-        error: error instanceof Error ? error.message : "Kaynak okunamadı" };
-    }
-  }));
-  const context = results.filter(r => r.status === "read" && r.excerpt)
-    .map(r => "KAYNAK: " + r.name + "\n" + r.excerpt).join("\n\n").slice(0, 30000);
-  return { results: results.map(({ excerpt, ...meta }) => meta), context };
-}
 async function getAiPicks(env: Env, date: string, venue: string, races: Race[], researchContext: string, scenario: RiskScenario, analysisMode: "sixli" | "all" = "sixli"): Promise<AiPick[] | null> {
   if (!env.GEMINI_API_KEY) return null;
   const model = getGeminiModel(env);
@@ -1825,11 +1734,11 @@ export default {
         if (!races.length) return json({ ok: false, error: "RACE_DATA_UNAVAILABLE", message: "TJK programından analiz edilebilir koşu verisi alınamadı." }, 503);
         const scenario = normalizeScenario(body.scenario);
         const domestic = isDomesticVenue(venue.name);
-        const research = { results: [] as ResearchResult[], context: "" };
+        
         let aiPicks: AiPick[] | null = null;
         let aiError: string | null = null;
         try {
-          aiPicks = await getAiPicks(env, isoDate, venue.name, races, research.context, scenario, "all");
+          aiPicks = await getAiPicks(env, isoDate, venue.name, races, "", scenario, "all");
         } catch (error) {
           aiError = error instanceof Error ? error.message : "AI bağlantı hatası";
           // If the provider rejects a large whole-card prompt, retry in smaller
@@ -1944,7 +1853,7 @@ export default {
           return json({
             ok: false, error: "ANALYSIS_DATA_INSUFFICIENT", aiError,
             missingRaces: targetRaces.filter((race, index) => finalPicks[index] === null).map(race => race.number),
-            sources: research.results,
+            sources: [{ id: "tjk", name: "TJK", status: "read", role: "official_program" }],
             message: "Gemini bazı ayaklarda seçim üretemedi ve TJK verilerinde güvenilir puanlama için yeterli form/AGF/handikap/oran bilgisi bulunamadı. Eksik ayaklar rastgele doldurulmadı."
           }, 503);
         }
