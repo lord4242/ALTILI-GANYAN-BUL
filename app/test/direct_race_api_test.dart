@@ -40,24 +40,6 @@ List<Map<String, dynamic>> _validPicks() => List.generate(
       },
     );
 
-List<Map<String, dynamic>> _verifiedResearch() => [
-      {
-        'id': 'fixture-source',
-        'name': 'Fixture source',
-        'status': 'verified',
-        'excerpt': '18.12.2026 Antalya At A At B',
-      },
-    ];
-
-List<Map<String, dynamic>> _unavailableSecondaryResearch() => [
-      {
-        'id': 'ganyan_canavari',
-        'name': 'Ganyan Canavarı',
-        'status': 'no_readable_data',
-        'excerpt': '',
-      },
-    ];
-
 void main() {
   group('Cloudflare Worker TJK transport', () {
     test('reads the official venue list through the existing Worker', () async {
@@ -111,77 +93,6 @@ void main() {
     });
   });
 
-  group('Direct two-source fetch status', () {
-    test('marks TJK HTTP 403 as blocked instead of parsing it', () async {
-      final api = DirectRaceApi(client: MockClient((request) async =>
-          http.Response('Access denied', 403)));
-      addTearDown(api.close);
-
-      await expectLater(
-        api.fetchVenues('2026-12-18'),
-        throwsA(isA<Exception>().having(
-          (error) => error.toString(),
-          'message',
-          contains('TJK_WORKER_UNAVAILABLE'),
-        )),
-      );
-    });
-
-    test('marks Ganyan Canavarı HTTP 429 as blocked with no raw content', () async {
-      final api = DirectRaceApi(client: MockClient((request) async =>
-          http.Response('rate limited', 429)));
-      addTearDown(api.close);
-
-      final result = (await api.fetchComparisonSources(
-        date: '2026-12-18',
-        venue: 'Antalya',
-        races: _races(),
-      )).single;
-
-      expect(result['id'], 'ganyan_canavari');
-      expect(result['status'], 'blocked');
-      expect(result['httpStatus'], 429);
-      expect(result['excerpt'], '');
-      expect(result['parsedCount'], 0);
-    });
-
-    test('marks Ganyan Canavarı JavaScript loading shell as missing', () async {
-      final api = DirectRaceApi(client: MockClient((request) async =>
-          http.Response('<html><body>Yükleniyor..Lütfen Bekleyiniz</body></html>', 200)));
-      addTearDown(api.close);
-
-      final result = (await api.fetchComparisonSources(
-        date: '2026-12-18',
-        venue: 'Antalya',
-        races: _races(),
-      )).single;
-
-      expect(result['status'], 'missing');
-      expect(result['excerpt'], '');
-      expect(result['parsedCount'], 0);
-    });
-
-    test('verifies Ganyan only when date, venue and multiple TJK horses match', () async {
-      final api = DirectRaceApi(client: MockClient((request) async =>
-          http.Response(
-            '<html><body>18.12.2026 Antalya At A At B Yarış Programı</body></html>',
-            200,
-            headers: {'content-type': 'text/html; charset=utf-8'},
-          )));
-      addTearDown(api.close);
-
-      final result = (await api.fetchComparisonSources(
-        date: '2026-12-18',
-        venue: 'Antalya',
-        races: _races(),
-      )).single;
-
-      expect(result['status'], 'verified');
-      expect(result['parsedCount'], 2);
-      expect(result['excerpt'], contains('At A'));
-    });
-  });
-
   group('DirectRaceApi Gemini transport and strict validation', () {
     test('uses mocked Gemini HTTP and accepts six consecutive valid legs', () async {
       var requests = 0;
@@ -203,7 +114,6 @@ void main() {
         venue: 'Antalya',
         races: _races(),
         scenario: 'test',
-        research: _verifiedResearch(),
         maxBudgetTL: 100,
       );
 
@@ -213,7 +123,7 @@ void main() {
       expect((picks.first['horses'] as List).single['number'], 1);
     });
 
-    test('continues with validated TJK card when Ganyan Canavarı has no readable data', () async {
+    test('uses only the validated TJK card for Gemini analysis', () async {
       String? prompt;
       final api = DirectRaceApi(
         client: MockClient((request) async {
@@ -231,14 +141,13 @@ void main() {
         venue: 'Antalya',
         races: _races(),
         scenario: 'test',
-        research: _unavailableSecondaryResearch(),
         maxBudgetTL: 100,
       );
 
       expect(picks, hasLength(6));
-      expect(prompt, contains('TJK resmi günlük yarış programı birincil'));
-      expect(prompt, contains('yalnızca status=verified'));
-      expect(prompt, contains('TJK verisi tam ise Ganyan Canavarı\'nın erişilememesi analizi durdurmaz'));
+      expect(prompt, contains('Tek veri kaynağı TJK'));
+      expect(prompt, contains('tek kaynak: TJK resmi programı'));
+      expect(prompt, isNot(contains('Ganyan')));
     });
 
     test('rejects any horse number absent from its official TJK race list', () async {
@@ -256,7 +165,6 @@ void main() {
           venue: 'Antalya',
           races: _races(),
           scenario: 'test',
-          research: _verifiedResearch(),
           maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
@@ -284,7 +192,6 @@ void main() {
           venue: 'Antalya',
           races: _races().take(5).toList(),
           scenario: 'test',
-          research: _verifiedResearch(),
           maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
@@ -311,7 +218,6 @@ void main() {
           venue: 'Antalya',
           races: _races(),
           scenario: 'test',
-          research: _verifiedResearch(),
           maxBudgetTL: 100,
         ),
         throwsA(isA<Exception>().having(
