@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// TJK is read directly by the Android/iOS client. No intermediary backend,
-/// Worker endpoint, or database binding is used.
+/// Official TJK race data is requested through the app's existing Worker gateway.
+/// The Worker is transport only; the response must identify TJK as its source.
 class DirectRaceApi {
   DirectRaceApi({http.Client? client, String? geminiApiKey})
       : _client = client ?? http.Client(),
@@ -15,13 +15,6 @@ class DirectRaceApi {
   bool get hasGeminiKey => _geminiKey.isNotEmpty;
   static const String _geminiModel =
       String.fromEnvironment('GEMINI_MODEL', defaultValue: 'gemini-2.5-flash');
-
-  Map<String, String> get _headers => const {
-    'Accept': 'text/html,application/xhtml+xml,application/json',
-    'Accept-Language': 'tr-TR,tr;q=0.9,en;q=0.7',
-    'User-Agent': 'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36',
-    'Referer': 'https://www.tjk.org/',
-  };
 
   // Cloudflare Worker is retained only as a transport gateway to official TJK data.
   // It is not a race-data source; every returned race card must identify TJK.
